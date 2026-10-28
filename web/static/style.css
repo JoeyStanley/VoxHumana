@@ -985,6 +985,21 @@ textarea:focus {
 }
 /* Prevent inline <code> styles from bleeding into fenced code blocks */
 .prose pre code { background: none; border: none; padding: 0; border-radius: 0; font-size: inherit; }
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--pbm);
+  margin: 4px 0 12px;
+  line-height: 1.5;
+}
+.prose th, .prose td {
+  text-align: left;
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--pcb);
+  vertical-align: top;
+}
+.prose th { font-weight: bold; color: var(--pb); }
 
 /* Loading / error states for async content */
 .content-loading { color: var(--pbl) !important; font-style: italic; }
