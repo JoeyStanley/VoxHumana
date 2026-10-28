@@ -303,7 +303,16 @@
               <span class="chevron">▸</span> Advanced options
             </div>
             <div class="adv-panel" id="adv-panel-formants">
-              <div class="field-check">
+              <div class="grid-2">
+                <div class="field">
+                  <label for="min-vowel-duration">Minimum vowel duration (ms) <span style="font-weight:normal">(optional)</span></label>
+                  <input type="text" id="min-vowel-duration" name="min_vowel_duration_ms" inputmode="numeric" placeholder="Default: 50" oninput="document.getElementById('min-vowel-duration-status').style.display = 'none'">
+                </div>
+              </div>
+              <p class="adv-coming-soon" style="margin: 2px 0 0">Vowels shorter than this aren't measured. Enter a number to measure every vowel at least that long. 40 is the lowest possible; vowels shorter than that are too short for FastTrack to analyze. If left blank, new-fave's default skips vowels under 50 ms and about half of those exactly 50 ms long.</p>
+              <p class="adv-coming-soon" id="min-vowel-duration-status" style="display:none; margin: 4px 0 0; color:#7a3a20;">Enter a whole number of milliseconds from 40 to 1000, or leave it blank.</p>
+
+              <div class="field-check" style="margin-top:10px">
                 <input type="checkbox" id="include-overlaps" name="include_overlaps" checked>
                 <label for="include-overlaps">Include vowels during overlapping speech</label>
               </div>
@@ -1443,6 +1452,7 @@
       oov_custom_words:           form.oov_custom_words.value,
       formant_ceiling:            form.formant_ceiling.value,
       num_formants:               form.num_formants.value,
+      min_vowel_duration_ms:      form.min_vowel_duration_ms.value.trim(),
       include_overlaps:           form.include_overlaps.checked,
       combine_preliquid:          form.combine_preliquid.checked,
       include_intervocalic:       form.include_intervocalic.checked,
@@ -2205,6 +2215,20 @@
       sexField.focus();
       sexField.style.borderColor = '#d4856a';
       setTimeout(() => { sexField.style.borderColor = ''; }, 1500);
+      return;
+    }
+
+    // Same rule the server enforces (web/app.py: _parse_min_vowel_duration_ms),
+    // checked here so a typo doesn't cost a full upload first.
+    const minDurField = document.getElementById('min-vowel-duration');
+    const minDurValue = minDurField.value.trim();
+    if (stepActive.formants && !document.getElementById('engine-fave-extract').checked && minDurValue
+        && !(/^\d+$/.test(minDurValue) && Number(minDurValue) >= 40 && Number(minDurValue) <= 1000)) {
+      if (!document.getElementById('adv-panel-formants').classList.contains('open')) toggleAdvanced('formants');
+      document.getElementById('min-vowel-duration-status').style.display = '';
+      minDurField.focus();
+      minDurField.style.borderColor = '#d4856a';
+      setTimeout(() => { minDurField.style.borderColor = ''; }, 1500);
       return;
     }
 

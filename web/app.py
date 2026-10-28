@@ -39,7 +39,9 @@ from pipeline.transcribe_with_whisper import transcribe
 from pipeline.convert_whisper_to_textgrid import convert_whisper_to_textgrid
 from pipeline.generate_transcript import generate_transcript
 from pipeline.align_with_mfa import align_with_mfa, merge_or_validate_pronunciations
-from pipeline.extract_with_newfave import extract_with_newfave, LANGUAGE_DEFAULTS, PRELIQUID_RECODE_RULES
+from pipeline.extract_with_newfave import (
+    extract_with_newfave, fasttrack_min_duration, LANGUAGE_DEFAULTS, PRELIQUID_RECODE_RULES,
+)
 from pipeline.extract_with_fave import extract_with_fave, get_fave_version
 from pipeline.combine_textgrids import combine_textgrids
 from pipeline.errors import UserFacingError
@@ -787,12 +789,23 @@ def _write_processing_log(
         point_heuristic = nf_cfg.get("point_heuristic", lang_defaults["point_heuristic"])
         formant_ceiling = nf_cfg.get("formant_ceiling")
         num_formants = nf_cfg.get("num_formants")
+        min_vowel_duration_ms = nf_cfg.get("min_vowel_duration_ms")
         include_overlaps = nf_cfg.get("include_overlaps", True)
 
-        has_ft_override = formant_ceiling is not None or num_formants is not None
-        ft_display = "custom YAML (see formant_ceiling / num_formants below)" if has_ft_override else "default"
+        has_ft_override = (
+            formant_ceiling is not None or num_formants is not None or min_vowel_duration_ms is not None
+        )
+        ft_display = (
+            "custom YAML (see formant_ceiling / num_formants / min_vowel_duration below)"
+            if has_ft_override else "default"
+        )
         fc_str = str(formant_ceiling) if formant_ceiling is not None else "(not set — new-fave default applies)"
         nf_str = str(num_formants) if num_formants is not None else "(not set — new-fave default applies)"
+        if min_vowel_duration_ms is not None:
+            md_str = (f"{min_vowel_duration_ms} ms — vowels at least this long were measured "
+                      f"(FastTrack min_duration: {fasttrack_min_duration(min_vowel_duration_ms)})")
+        else:
+            md_str = "(not set — new-fave default applies: vowels longer than 50 ms)"
         ph_display = point_heuristic if point_heuristic is not None else "default (1/3 point)"
 
         ln(f"STEP 3 — VOWEL FORMANT EXTRACTION: new-fave  v{newfave_ver}")
@@ -848,6 +861,7 @@ def _write_processing_log(
         ln(f"  - ft_config:          {ft_display}{dflt(ft_display, 'default')}")
         ln(f"  - formant_ceiling:    {fc_str}")
         ln(f"  - num_formants:       {nf_str}")
+        ln(f"  - min_vowel_duration: {md_str}")
         ln(f"  - include_overlaps:   {include_overlaps}{dflt(include_overlaps, True)}")
         ln(f"  - combine_preliquid:  {combine_preliquid}{dflt(combine_preliquid, False)}")
         if combine_preliquid:
@@ -880,6 +894,10 @@ def _write_processing_log(
                 ln(f"    ft_override['max_max_formant'] = {formant_ceiling}")
             if num_formants is not None:
                 ln(f"    ft_override['n_formants'] = {num_formants}")
+            if min_vowel_duration_ms is not None:
+                ln("    # FastTrack keeps vowels strictly longer than min_duration; half a ms")
+                ln(f"    # below {min_vowel_duration_ms} ms keeps every vowel of exactly {min_vowel_duration_ms} ms too")
+                ln(f"    ft_override['min_duration'] = {fasttrack_min_duration(min_vowel_duration_ms)}")
             ln("    with open('ft_config.yml', 'w') as f:")
             ln("        yaml.dump(ft_override, f)")
             ln("")
@@ -1060,6 +1078,7 @@ def _write_server_log(
     ln(f"  point_heuristic:          {nf_point_heuristic if nf_point_heuristic is not None else 'default (1/3 point)'}")
     ln(f"  formant_ceiling:          {nf_cfg.get('formant_ceiling') or '(default)'}")
     ln(f"  num_formants:             {nf_cfg.get('num_formants') or '(default)'}")
+    ln(f"  min_vowel_duration_ms:    {nf_cfg.get('min_vowel_duration_ms') or '(default)'}")
     ln(f"  include_overlaps:         {nf_cfg.get('include_overlaps', True)}")
     ln(f"  combine_preliquid:        {nf_combine_preliquid}")
     if nf_combine_preliquid:
@@ -1138,6 +1157,7 @@ def _write_server_log(
         "mfa_oov_merge_with_builtin": m_cfg.get("oov_merge_with_builtin", True),
         "formant_ceiling":           nf_cfg.get("formant_ceiling"),
         "num_formants":              nf_cfg.get("num_formants"),
+        "min_vowel_duration_ms":     nf_cfg.get("min_vowel_duration_ms"),
         "include_overlaps":          nf_cfg.get("include_overlaps", True),
         "combine_preliquid":         nf_combine_preliquid,
         "include_intervocalic":      nf_cfg.get("include_intervocalic", True) if nf_combine_preliquid else None,
@@ -1500,6 +1520,29 @@ async def get_textgrid_tiers(textgrid: UploadFile = File(...)):
     }
 
 
+def _parse_min_vowel_duration_ms(value: Optional[str]) -> Optional[int]:
+    """
+    Validate the form's "Minimum vowel duration (ms)" field. Blank means
+    new-fave's own cutoff; otherwise a whole number of ms from 40 to 1000.
+    index.html checks the same rule before uploading.
+
+    40 is as low as FastTrack can go: it runs a Praat intensity analysis on
+    each vowel plus window_length (25 ms) of padding, and Praat refuses
+    anything under 64 ms of sound, so a vowel shorter than ~39 ms fails and is
+    silently dropped no matter what min_duration says.
+    """
+    if not value or not value.strip():
+        return None
+    value = value.strip()
+    if not value.isdigit() or not 40 <= int(value) <= 1000:
+        raise HTTPException(
+            status_code=400,
+            detail="Minimum vowel duration must be a whole number of milliseconds "
+                   "from 40 to 1000, or left blank for new-fave's default.",
+        )
+    return int(value)
+
+
 @app.post("/api/jobs")
 async def create_job(
     request: Request,
@@ -1521,6 +1564,7 @@ async def create_job(
     oov_dictionary: Optional[UploadFile] = File(None),
     formant_ceiling: Optional[str] = Form(None),
     num_formants: Optional[str] = Form(None),
+    min_vowel_duration_ms: Optional[str] = Form(None),
     include_overlaps: bool = Form(True),
     combine_preliquid: bool = Form(False),
     include_intervocalic: bool = Form(True),
@@ -1630,6 +1674,13 @@ async def create_job(
                 detail="FAVE-extract requires speaker sex ('m' or 'f') to run its default "
                        "formant-prediction method.",
             )
+
+    # new-fave only -- the field is hidden when FAVE-extract is chosen, so a
+    # value left in it then is ignored rather than validated.
+    min_vowel_duration_value = (
+        _parse_min_vowel_duration_ms(min_vowel_duration_ms)
+        if run_formants and formants_engine == "newfave" else None
+    )
 
     # The file picker's accept= list is only a hint to the browser; enforce
     # it here, before anything is written to disk.
@@ -1852,6 +1903,7 @@ async def create_job(
             "language": newfave_language or "en",
             "formant_ceiling": int(formant_ceiling) if formant_ceiling else None,
             "num_formants": int(num_formants) if num_formants else None,
+            "min_vowel_duration_ms": min_vowel_duration_value,
             "include_overlaps": include_overlaps,
             "combine_preliquid": combine_preliquid,
             "include_intervocalic": include_intervocalic,

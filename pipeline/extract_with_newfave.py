@@ -47,6 +47,22 @@ LANGUAGE_DEFAULTS = {
 }
 
 
+def fasttrack_min_duration(min_vowel_duration_ms):
+    """
+    FastTrack's min_duration (in seconds) that keeps every vowel at least
+    min_vowel_duration_ms long.
+
+    FastTrack measures a vowel only if its duration is strictly greater than
+    min_duration. MFA boundaries sit on a 10 ms grid, so many vowels are
+    exactly a round number of ms long, and floating-point error in end - start
+    puts each one a hair above or below that value -- passing the requested
+    value straight through would keep or drop those vowels at random. Half a
+    millisecond below it keeps all of them, and is still far below the 10 ms
+    spacing between possible MFA durations.
+    """
+    return round((min_vowel_duration_ms - 0.5) / 1000, 4)
+
+
 def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
     """
     Run new-fave vowel formant extraction on an MFA-aligned audio file.
@@ -66,6 +82,15 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
         labelset_parser (str):  Phonetic label parser, default from LANGUAGE_DEFAULTS
         point_heuristic (str):  Measurement point method, default from LANGUAGE_DEFAULTS
         ft_config (str):        FastTrack configuration, default "default"
+        min_vowel_duration_ms (int): Measure only vowels at least this many ms
+                                 long. Default None, which leaves new-fave's
+                                 own cutoff in place (strictly longer than
+                                 50 ms). See fasttrack_min_duration(). Values
+                                 under 40 gain nothing: FastTrack fails on
+                                 (and drops) vowels shorter than ~39 ms
+                                 anyway, since its intensity analysis needs
+                                 64 ms of sound and only gets the vowel plus
+                                 25 ms of padding.
         combine_preliquid (bool): Merge word-internal vowel+liquid (L/R) phone
                                  intervals into a single combined interval
                                  before extraction (e.g. "UH1"+"L" -> "UHL1"),
@@ -190,15 +215,18 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
 
     formant_ceiling = config.get("formant_ceiling", None)
     num_formants = config.get("num_formants", None)
+    min_vowel_duration_ms = config.get("min_vowel_duration_ms", None)
     include_overlaps = config.get("include_overlaps", True)
 
     ft_config = "default"
-    if formant_ceiling is not None or num_formants is not None:
+    if formant_ceiling is not None or num_formants is not None or min_vowel_duration_ms is not None:
         override = {}
         if formant_ceiling is not None:
             override["max_max_formant"] = formant_ceiling
         if num_formants is not None:
             override["n_formants"] = num_formants
+        if min_vowel_duration_ms is not None:
+            override["min_duration"] = fasttrack_min_duration(min_vowel_duration_ms)
         ft_config_path = output_dir / "ft_config.yml"
         ft_config_path.write_text(yaml.dump(override))
         ft_config = str(ft_config_path)

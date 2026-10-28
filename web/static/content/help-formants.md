@@ -24,18 +24,71 @@ manual by-speaker tuning.
 
 ### Formant ceiling (Hz)
 
-Sets the upper bound of the formant ceiling range that FastTrack considers. The default (10000 Hz)
-allows FastTrack to search broadly and select whatever ceiling fits the data best. You can
-lower this if you want to constrain the search. For example, you can lower it to 5500 Hz for a 
-corpus of lower-pitched voices where high ceilings produce spurious formants.
+Sets the highest candidate ceiling FastTrack will try. new-fave tries 40 evenly spaced ceilings
+between 3000 Hz and this value, so the default (10000 Hz) gives a broad search that covers both
+lower- and higher-pitched voices. Because FastTrack picks the best-fitting candidate, a high
+upper limit usually doesn't hurt. You can lower it if you want to constrain the search. For
+example, you can lower it to 5500 Hz for a corpus of lower-pitched voices, where very high
+ceilings tend to merge neighboring formants (such as F1 and F2 in back vowels) into one.
 
 Note: this is the *maximum* ceiling FastTrack will try. Lowering it narrows the search range.
+The lowest candidate stays fixed at 3000 Hz, so keep this value well above that.
 
 ### Number of formants
 
-Controls how many formants FastTrack attempts to measure per candidate track. The default is 3.
-Increase to 4 or 5 for higher-pitched voices where more formants fall within the analysis
-window. Decreasing below 3 is probably not useful.
+Sets how many formants (F1, F2, F3, ...) FastTrack keeps from each candidate analysis and uses
+to judge which ceiling fits best. The default is 3.
+
+This does *not* change the underlying analysis. Every candidate is always analyzed looking for
+5.5 formants below its ceiling (the usual Praat setting), whatever this number is. So raising
+it doesn't help with higher-pitched voices. Raising it to 4 adds F4 to the output, but F4 also
+then counts toward choosing the ceiling. Since F4 is usually tracked less reliably than F1–F3,
+that can make the choice of ceiling worse. Leave it at 3 unless you specifically need F4.
+Decreasing below 3 is probably not useful.
+
+### Why these defaults differ from the FastTrack documentation
+
+If you've read the documentation for [fasttrackpy](https://fasttrackiverse.github.io/fasttrackpy/)
+(the Python version of FastTrack that new-fave is built on), you may have seen different
+defaults: a 7000 Hz ceiling and 4 formants. Those apply when you run fasttrackpy directly.
+new-fave ships its own settings that replace them:
+
+| Setting | fasttrackpy | new-fave |
+|---|---|---|
+| Candidate ceilings | 4000–7000 Hz, 20 steps | 3000–10000 Hz, 40 steps |
+| Number of formants | 4 | 3 |
+
+VoxHumana uses new-fave's settings unless you fill in the fields above. If you set only one of
+the two, the other keeps new-fave's default.
+
+### Minimum vowel duration (Advanced)
+
+By default, new-fave only measures vowels whose aligned interval is longer than 50 ms. Shorter
+vowels get no row in `_points.csv` or `_tracks.csv`. This is a FastTrack default that new-fave
+keeps, not a filter VoxHumana adds, and classic FAVE-extract uses the same 50 ms minimum. Short
+vowels are common in running speech, especially in frequent words like *good*, *too*, or *people*
+and in unstressed syllables, so expect some tokens to be missing for this reason, more so in
+conversation than in a reading passage.
+
+MFA places boundaries on a 10 ms grid, so many vowels are exactly 50 ms long. The test is
+"longer than 50 ms," so in principle those are all skipped. In practice, tiny rounding errors
+when the start time is subtracted from the end time put some of them just above 50 ms and some
+just below, so roughly half of the exactly-50-ms vowels are measured and half aren't, more or
+less at random.
+
+To change the cutoff, enter a number of milliseconds in this field. VoxHumana then measures every
+vowel at least that long, including the ones exactly that long, so entering 50 keeps all the
+50 ms vowels that the default drops at random, and 40 adds the 40 ms vowels as well. You can also
+raise it (to 70 or 100, say) if you only want longer vowels. The value goes into the run's
+`ft_config.yml` as FastTrack's `min_duration`, set half a millisecond below your number, since
+FastTrack keeps only vowels strictly longer than `min_duration`.
+
+40 ms is the lowest value accepted. FastTrack measures intensity over each vowel plus 25 ms of
+surrounding audio, and that measurement needs at least 64 ms of sound, so any vowel shorter than
+about 39 ms fails and is dropped whatever this setting says. With MFA's 10 ms grid, that means
+30 ms vowels can't be measured with new-fave at all. Even at 40 ms, measurements are less
+reliable than for longer vowels: there are fewer analysis frames to work with, and MFA's
+boundaries are only accurate to about 10 ms, a quarter of a 40 ms vowel.
 
 ### Include vowels during overlapping speech (Advanced)
 
