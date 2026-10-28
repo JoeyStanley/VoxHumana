@@ -543,3 +543,15 @@ Update `document.title` to reflect what's happening:
   ## Copyright
 
   Look into what it takes to copyright this stuff. Intellectual property. 
+
+
+## Misc emails
+
+From Justin Fuller (not sure I can help)
+From Eric Armstrong (working on it)
+From Kara Becker
+From Joe Pater
+
+## Security concerns
+
+From Mark Wilson (October 20)
