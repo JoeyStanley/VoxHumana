@@ -6,6 +6,8 @@ All notable changes to VoxHumana will be documented here.
 ### Added
 - A "Minimum vowel duration" option for new-fave, under the formant step's Advanced options. Enter a number of milliseconds (40 or more) to measure every vowel at least that long. By default new-fave skips vowels under 50 ms, and because of floating-point rounding it also skips about half of the vowels that are exactly 50 ms long; entering 50 keeps all of them. The setting is recorded in the processing log and in the reproduction code.
 - The formants help page explains the 50 ms cutoff, and why vowels under 40 ms can't be measured with new-fave at all.
+### Fixed
+- Uploaded TextGrids saved by Praat as UTF-16 (which Praat does whenever a label has IPA or other non-ASCII characters) are now accepted. They used to fail with "'utf-8' codec can't decode byte 0xfe". The file is converted to UTF-8 on upload, for every step that takes an uploaded TextGrid, including FAVE-extract and new-fave.
 
 ## [0.18.3] - 2026-10-06
 ### Security

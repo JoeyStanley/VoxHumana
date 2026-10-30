@@ -51,6 +51,7 @@ from pipeline.tier_selection import (
     extract_word_phone_tiers,
     guess_utterance_tier,
     extract_utterance_tier,
+    normalize_textgrid_encoding,
 )
 from web.scheduler import FairScheduler, QueuedJob, estimate_stage_times
 from web.killable import StepProcess, StepKilled
@@ -1498,7 +1499,7 @@ async def get_textgrid_tiers(textgrid: UploadFile = File(...)):
     Both guesses are returned regardless of which flow is active, since
     computing either is cheap.
     """
-    contents = await textgrid.read()
+    contents = normalize_textgrid_encoding(await textgrid.read())
     with tempfile.NamedTemporaryFile(suffix=".TextGrid", delete=False) as tmp:
         tmp.write(contents)
         tmp_path = Path(tmp.name)
@@ -1740,7 +1741,7 @@ async def create_job(
             tg_dir = job_dir / "mfa_output"
         tg_dir.mkdir(parents=True, exist_ok=True)
         tg_path = tg_dir / f"{safe_stem}.TextGrid"
-        tg_contents = await textgrid.read()
+        tg_contents = normalize_textgrid_encoding(await textgrid.read())
         tg_path.write_bytes(tg_contents)
         uploaded_files.append(tg_original)
 

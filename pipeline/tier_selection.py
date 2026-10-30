@@ -14,9 +14,39 @@ likely roles, and rebuilding a canonical 2-tier (Word, Phone) grid from the
 user's selection.
 """
 
+import codecs
 from pathlib import Path
 
 import tgt
+
+
+def normalize_textgrid_encoding(raw):
+    """
+    Return the bytes of an uploaded TextGrid re-encoded as plain UTF-8.
+
+    Praat saves a TextGrid as UTF-16 (with a byte-order mark) whenever any
+    label has a non-ASCII character, e.g. IPA symbols or accented letters.
+    Everything downstream (tgt, MFA, new-fave, FAVE-extract) reads UTF-8
+    only, so uploads are converted once on the way in. UTF-8 with a BOM has
+    the BOM stripped. Anything that doesn't decode cleanly is returned
+    unchanged so the caller's usual "couldn't read this as a TextGrid"
+    handling applies.
+    """
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"  # consumes the BOM and picks the byte order from it
+    elif raw.startswith(codecs.BOM_UTF8):
+        encoding = "utf-8-sig"
+    elif b"\x00" in raw[:200]:
+        # No BOM, but NULs this early mean UTF-16 (ASCII text is every other byte).
+        encoding = "utf-16-le" if raw[1:2] == b"\x00" else "utf-16-be"
+    else:
+        return raw
+
+    try:
+        return raw.decode(encoding).encode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+
 
 PHONE_KEYWORDS = ("phone", "phoneme", "segment")
 WORD_KEYWORDS = ("word",)
