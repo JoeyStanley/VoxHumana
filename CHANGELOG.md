@@ -8,6 +8,7 @@ All notable changes to VoxHumana will be documented here.
 - The formants help page explains the 50 ms cutoff, and why vowels under 40 ms can't be measured with new-fave at all.
 ### Fixed
 - Uploaded TextGrids saved by Praat as UTF-16 (which Praat does whenever a label has IPA or other non-ASCII characters) are now accepted. They used to fail with "'utf-8' codec can't decode byte 0xfe". The file is converted to UTF-8 on upload, for every step that takes an uploaded TextGrid, including FAVE-extract and new-fave.
+- The "server sent back something other than a normal response" error now shows the HTTP status and the start of what came back, lists the likely causes (a timeout, a problem with one particular file or setting, or a busy server), and says what to email in if it keeps happening. It used to blame only a proxy or connection timeout, but a crash inside VoxHumana produces the same error. These failures happen before a job ID exists, so the status and time are what's needed to find them in the server log.
 
 ## [0.18.3] - 2026-10-06
 ### Security

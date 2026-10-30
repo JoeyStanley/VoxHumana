@@ -1491,27 +1491,41 @@
     return data;
   }
 
-  // The app itself always answers with JSON, including its own error
-  // responses -- so a body that fails to parse means something in front of
-  // it (a reverse proxy, a university gateway) intercepted the request and
-  // sent back its own HTML error page instead, most often because a large
-  // upload over a slow connection ran past a proxy timeout. Surface that as
-  // an actionable message instead of a raw "Unexpected token '<'" parse error.
-  function parseJsonOrFriendlyError(text) {
+  // The app itself answers with JSON, including its own error responses --
+  // so a body that fails to parse means something other than a normal
+  // VoxHumana reply came back. That is often a reverse proxy or gateway
+  // answering with its own HTML error page (typically a large upload over a
+  // slow connection running past a timeout), but an uncaught crash inside
+  // the app is also a plain-text, non-JSON reply. Which one it was can't be
+  // told from here, so the message names the HTTP status and what came back,
+  // lists the likely causes, and says what to send in if it keeps happening.
+  // A failure like this happens before a job exists, so there's no job ID to
+  // quote and the admin needs the status and time to find it in the server log.
+  function parseJsonOrFriendlyError(text, status) {
     try {
       return JSON.parse(text);
     } catch (err) {
+      const snippet = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const seen = status
+        ? ` (HTTP ${status}${snippet ? ': "' + snippet + '"' : ''})`
+        : '';
       throw new Error(
-        'The server sent back something other than a result, instead of a normal response from ' +
-        'VoxHumana. This usually means a proxy or the connection itself timed out partway through ' +
-        '-- common with large files on slow connections. Try again on a faster network, or split ' +
-        'the recording into smaller pieces (see the User Guide).'
+        `The server sent back something other than a normal VoxHumana response${seen}, so this didn't ` +
+        'fail in the usual way. It could be: (1) the connection or a proxy timing out, which is common ' +
+        'with large files on slow connections -- try again, on a faster network if you can, or split the ' +
+        'recording into smaller pieces (see the User Guide); (2) a problem with one particular file or ' +
+        'setting on the server -- try a short clip of the same audio, or submit without the uploaded ' +
+        'TextGrid, to see whether something specific triggers it; or (3) the server restarting or being ' +
+        'busy -- wait a minute and try again. If it keeps happening, email voxhumana.ling@gmail.com with ' +
+        'the status above, roughly what time it happened, and the names of the files you uploaded. This ' +
+        'failure happens before a job ID is created, so those details are what let me find it in the ' +
+        'server log.'
       );
     }
   }
 
   async function parseJsonResponse(res) {
-    return parseJsonOrFriendlyError(await res.text());
+    return parseJsonOrFriendlyError(await res.text(), res.status);
   }
 
   // XHR (not fetch) because only XHR exposes upload progress -- long uploads
@@ -1527,7 +1541,7 @@
       xhr.addEventListener('load', () => {
         let body;
         try {
-          body = parseJsonOrFriendlyError(xhr.responseText);
+          body = parseJsonOrFriendlyError(xhr.responseText, xhr.status);
         } catch (err) {
           reject(err);
           return;
