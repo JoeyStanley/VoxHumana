@@ -548,8 +548,8 @@ Update `document.title` to reflect what's happening:
 ## Misc emails
 
 From Justin Fuller (not sure I can help)
-From Eric Armstrong (working on it)
-From Kara Becker
+From Eric Armstrong (done)
+From Kara Becker (done)
 From Joe Pater
 
 ## Security concerns
