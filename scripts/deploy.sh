@@ -11,5 +11,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv sync --locked
+git restore uv.lock
+uv sync
 systemctl --user restart voxhumana
