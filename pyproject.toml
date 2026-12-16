@@ -27,6 +27,17 @@ filename = "pyproject.toml"
 search = 'version = "{current_version}"'
 replace = 'version = "{new_version}"'
 
+# uv.lock records the project's own version too. If it isn't bumped here, the
+# next `uv run`/`uv sync` rewrites it, leaving a stray change to commit and
+# a lock that's out of date for anyone who pulls the tag. Matching on the
+# name line too means we never touch a dependency that shares the version.
+[[tool.bumpversion.files]]
+filename = "uv.lock"
+search = '''name = "voxhumana"
+version = "{current_version}"'''
+replace = '''name = "voxhumana"
+version = "{new_version}"'''
+
 [[tool.bumpversion.files]]
 filename = "CHANGELOG.md"
 search = "## [Unreleased]"
