@@ -3,7 +3,7 @@
 ### What you need
 
 All you need to run VoxHumana is a browser and an audio recording. No software installation is required.
-Accepted formats: WAV, MP3, FLAC, M4A, OGG, AAC, up to 1 GB.
+Accepted formats: WAV, MP3, FLAC, M4A, OGG, AIFF, up to 1 GB.
 
 ### Step 1: Upload your audio
 

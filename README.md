@@ -51,7 +51,7 @@ VoxHumana runs as a local web server. You will need:
 - [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg` on Mac, `apt install ffmpeg` on Linux)
 - [Montreal Forced Aligner](https://montreal-forced-aligner.readthedocs.io) (installed separately via conda — see MFA docs)
 
-Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`. Maximum file size: 1 GB.
+Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`, `.aif`. `.m4a` and `.ogg` uploads are converted to WAV with ffmpeg, since MFA can't read `.m4a` and the Praat bundled with new-fave can't read either. Maximum file size: 1 GB.
 
 ```bash
 git clone https://github.com/JoeyStanley/VoxHumana.git

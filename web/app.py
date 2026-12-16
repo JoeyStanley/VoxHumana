@@ -348,6 +348,40 @@ def _is_decodable_audio(path: Path) -> bool:
     return proc.returncode == 0
 
 
+# Accepted upload formats that a later step can't read, converted to WAV on
+# upload so every step gets the same file. MFA finds audio by extension and
+# silently skips .m4a files, then fails with "There were no files found for
+# this corpus"; the Praat 6.1 inside parselmouth, which new-fave reads
+# audio with, can't open .m4a or .ogg ("Not an audio file"), and no Praat
+# reads .m4a. Whisper reads all of them through ffmpeg.
+# (.aif isn't here: it's the same format as .aiff, which every step reads,
+# so it's only renamed - MFA doesn't recognize the shorter extension.)
+_CONVERT_TO_WAV_EXTENSIONS = {".m4a", ".ogg"}
+
+
+def _convert_to_wav(src: Path, dest: Path) -> bool:
+    """Decode an upload's first audio stream to 16-bit PCM WAV with ffmpeg.
+
+    Keeps the original sample rate and channel count. True on success; on
+    failure the reason is printed for the server log and False returned.
+    """
+    cmd = [
+        "ffmpeg", "-nostdin", "-v", "error", "-y",
+        "-format_whitelist", _AUDIO_DEMUXERS, "-i", str(src),
+        "-map", "0:a:0", "-c:a", "pcm_s16le", str(dest),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"VoxHumana: could not convert upload {src} to WAV: {exc!r}", flush=True)
+        return False
+    if proc.returncode != 0:
+        print(f"VoxHumana: ffmpeg could not convert upload {src} to WAV "
+              f"(exit code {proc.returncode}):\n{proc.stderr.strip()}", flush=True)
+        return False
+    return True
+
+
 def _user_error_message(exc: Exception, current_step: str | None) -> str:
     """What to tell the user about a failed job.
 
@@ -534,6 +568,17 @@ def _write_processing_log(
     ln("INPUT FILE")
     ln(bar)
     ln(f"  {audio_filename}")
+    converted_from = jobs.get(job_id, {}).get("audio_converted_from")
+    if converted_from:
+        original = f"{stem}{converted_from}"
+        ln("")
+        ln(f"  You uploaded a {converted_from} file. Not every tool in the pipeline can")
+        ln("  read that format (MFA skips .m4a files, and the Praat that new-fave")
+        ln("  uses can't open .m4a or .ogg), so VoxHumana converted it to WAV on")
+        ln("  upload, keeping its sample rate and channels. Every step below used")
+        ln("  the WAV file. To make the same file yourself:")
+        ln("")
+        ln(f"    ffmpeg -i {original} -c:a pcm_s16le {audio_filename}")
     ln("")
     ln(bar)
     ln("OUTPUT FILES")
@@ -1015,7 +1060,9 @@ def _write_server_log(
     ln("VoxHumana Server Log")
     ln(BAR)
     ln(f"Job ID:       {job_id}")
-    ln(f"File:         {audio_path.name}")
+    converted_from = jobs.get(job_id, {}).get("audio_converted_from")
+    ln(f"File:         {audio_path.name}"
+       + (f"  (uploaded as {converted_from}, converted to WAV)" if converted_from else ""))
     ln(f"File size:    {audio_size_bytes:,} bytes" if audio_size_bytes is not None else "File size:    unknown")
     ln(f"Audio dur.:   {audio_duration_seconds}s" if audio_duration_seconds is not None else "Audio dur.:   unknown")
     ln(f"TextGrid dur: {textgrid_duration_seconds}s" if textgrid_duration_seconds is not None else "TextGrid dur: unknown")
@@ -1133,6 +1180,7 @@ def _write_server_log(
         "completed_at":              completed_at.isoformat(),
         "total_seconds":             round(total_seconds, 1),
         "audio_size_bytes":          audio_size_bytes,
+        "audio_converted_from":      converted_from,
         "audio_duration_seconds":    audio_duration_seconds,
         "textgrid_duration_seconds": textgrid_duration_seconds,
         "queue_position_at_submission": queue_position,
@@ -1701,7 +1749,10 @@ async def create_job(
     job_dir.mkdir(parents=True, exist_ok=True)
 
     safe_stem = _sanitize_stem(original_name)
-    audio_path = job_dir / f"{safe_stem}{suffix}"
+    # Same format as .aiff, but MFA only recognizes the longer extension
+    # (it would skip the file and fail with "no files found").
+    saved_suffix = ".aiff" if suffix.lower() == ".aif" else suffix
+    audio_path = job_dir / f"{safe_stem}{saved_suffix}"
 
     total = 0
     with audio_path.open("wb") as fh:
@@ -1725,6 +1776,22 @@ async def create_job(
             detail=f"VoxHumana couldn't read {original_name} as audio. It may be damaged, "
                    "or not actually an audio file. Try re-exporting it as a WAV file.",
         )
+
+    # Formats some step can't read become WAV here, before anything else
+    # looks at the file; the original is not kept.
+    audio_converted_from = None
+    if suffix.lower() in _CONVERT_TO_WAV_EXTENSIONS:
+        wav_path = job_dir / f"{safe_stem}.wav"
+        if not await asyncio.to_thread(_convert_to_wav, audio_path, wav_path):
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise HTTPException(
+                status_code=400,
+                detail=f"VoxHumana couldn't convert {original_name} to WAV for processing. "
+                       "Try converting it to WAV yourself and uploading that instead.",
+            )
+        audio_path.unlink(missing_ok=True)
+        audio_path = wav_path
+        audio_converted_from = suffix.lower()
 
     # If a TextGrid was uploaded (Transcribe skipped), route it to the right directory:
     #   - Align is running  → whisper_output/ (utterance TextGrid for MFA)
@@ -1973,6 +2040,8 @@ async def create_job(
         "error": None,
         "uploaded_files": uploaded_files,
         "audio_filename": audio_path.name,
+        # Original extension (".m4a") if the upload was converted to WAV.
+        "audio_converted_from": audio_converted_from,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "download_token": download_token,
         # 1 = no one ahead (next up); >1 = that many jobs (including this one)

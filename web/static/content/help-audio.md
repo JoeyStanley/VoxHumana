@@ -1,7 +1,8 @@
 ### Accepted formats
 
-WAV, MP3, FLAC, M4A, OGG, and AAC. WAV is best because it is uncompressed and usually returns 
-the best results. 
+WAV, MP3, FLAC, M4A, OGG, and AIFF. WAV is best because it is uncompressed and usually returns 
+the best results. M4A and OGG files are converted to WAV when you upload them, because some of the
+tools VoxHumana uses can't read those formats. AAC files need to be saved as M4A (or WAV) first.
 
 ### File size
 
