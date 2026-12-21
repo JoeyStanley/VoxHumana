@@ -26,6 +26,7 @@ Results are delivered as a zip file containing:
 | `*_recoded.TextGrid` | Praat TextGrid with vowels relabeled in Labov vowel-class notation |
 | `processing_log.txt` | Full record of every parameter used and how to replicate the run offline |
 | `oovs_found.txt` | Words not found in MFA's dictionary (included only if any were found) |
+| `error.txt` | Only if the job failed (in "Download partial results"): which step failed, what went wrong, and which steps finished first |
 
 Output files are organized into subdirectories by pipeline step (`whisper_output/`, `mfa_output/`, `newfave_output/`).
 

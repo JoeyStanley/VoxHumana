@@ -3,6 +3,13 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+### Added
+- The browser tab's title now shows how your job is doing: its place in line, the step it's on (transcribing, aligning, extracting formants), and whether it finished or failed. With several jobs, it shows how many are running, queued, done, and failed.
+- When a job fails, "Download partial results" now includes `error.txt`: which step failed, the same explanation shown on screen, which steps finished first and how long they took, and what to do next. The technical details still stay on the server.
+### Changed
+- The README's instructions for running VoxHumana locally now cover everything it needs: uv, ffmpeg, Praat, and the MFA conda environment and models.
+### Fixed
+- When a recording has no vowels long enough for new-fave to measure, the job now says so instead of failing with "Something went wrong while extracting vowel formants." The message gives the length of the longest vowel and the cutoff that applied, and points to the Minimum vowel duration option when lowering it could help. A recording with no vowels at all (or an uploaded TextGrid whose phone labels don't match the selected language) gets its own explanation. This mostly affects very short clips or ones with little speech; with silent audio, Whisper sometimes transcribes a stray word whose one vowel is too short to measure.
 
 ## [0.19.0] - 2026-12-16
 ### Added

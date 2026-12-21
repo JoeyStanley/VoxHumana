@@ -398,6 +398,68 @@ def _user_error_message(exc: Exception, current_step: str | None) -> str:
     return "Something went wrong while processing this job. The details were logged on the server."
 
 
+def _step_label(step: str) -> str:
+    """'Step 3 – Aligning with MFA' -> 'Aligning with MFA'."""
+    return step.split(" – ", 1)[-1]
+
+
+def _write_user_error_note(job_id: str, job: dict, message: str, user_fixable: bool,
+                           failed_step: str | None, step_times: list) -> None:
+    """Write error.txt, the user's own record of why their job failed.
+
+    It goes into "Download partial results" so the explanation travels with
+    whatever the finished steps produced. It holds only what the user already
+    saw on screen (the message from _user_error_message) plus which steps
+    finished; the traceback stays in error.log, which the download leaves out.
+    """
+    BAR = "=" * 72
+    bar = "-" * 40
+    created = datetime.fromisoformat(job["created_at"])
+    files = ", ".join(job.get("uploaded_files") or []) or "(unknown)"
+
+    out = [
+        BAR,
+        "VoxHumana: this job did not finish",
+        BAR,
+        "",
+        f"Job ID:    {job_id}",
+        f"VoxHumana: v{APP_VERSION}",
+        f"Files:     {files}",
+        f"Submitted: {created.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"Failed:    {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        "",
+        "What went wrong",
+        bar,
+        f"Step that failed: {_step_label(failed_step) if failed_step else 'before processing started'}",
+        "",
+        message,
+        "",
+        "Steps that finished first",
+        bar,
+    ]
+    def took(secs: float) -> str:
+        if secs < 1:
+            return "under 1 second"
+        m, s = divmod(round(secs), 60)
+        return f"{m} min {s} s" if m else f"{s} s"
+
+    if step_times:
+        out += [f"  - {_step_label(step)} ({took(secs)})" for step, secs in step_times]
+        out += ["", "This download contains what those steps produced. Your audio is not included."]
+    else:
+        out += ["  None. Nothing finished before the failure, so this download may contain",
+                "  little besides this note."]
+    out += ["", "What to do next", bar]
+    if user_fixable:
+        out += ["The message above describes a problem with the uploaded files or the",
+                "settings. Fix it and submit the job again."]
+    else:
+        out += ["Submitting the job again sometimes works. If it keeps failing, email",
+                "voxhumana.ling@gmail.com with the Job ID above. The technical details of",
+                "this error were saved on the VoxHumana server under that Job ID."]
+    (JOBS_DIR / job_id / "error.txt").write_text("\n".join(out) + "\n")
+
+
 def _looks_like_pronunciation_dict(text: str) -> bool:
     """Cheap sanity check for an uploaded/typed OOV dictionary: not empty, and
     at least one of the first ~20 non-blank lines looks tab-separated
@@ -1474,7 +1536,13 @@ def _run_stage(run: _JobRun, stage: str) -> bool:
         error_tb = traceback.format_exc()
         # Write the full traceback to disk for debugging; never send it to the client.
         (JOBS_DIR / job_id / "error.log").write_text(error_tb)
-        job.update(status="error", error=_user_error_message(exc, current_step))
+        message = _user_error_message(exc, current_step)
+        job.update(status="error", error=message)
+        try:
+            _write_user_error_note(job_id, job, message, isinstance(exc, UserFacingError),
+                                   current_step, step_times)
+        except Exception:
+            pass  # the note is a courtesy; never let it change how the failure is handled
 
     _finish_job(run, current_step, error_tb, cancelled_by)
     return False

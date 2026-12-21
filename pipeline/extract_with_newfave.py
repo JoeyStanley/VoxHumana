@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 import warnings
@@ -61,6 +62,80 @@ def fasttrack_min_duration(min_vowel_duration_ms):
     spacing between possible MFA durations.
     """
     return round((min_vowel_duration_ms - 0.5) / 1000, 4)
+
+
+# Vowels shorter than this can't be measured whatever the minimum-duration
+# setting: FastTrack's intensity analysis needs 64 ms of sound and only gets
+# the vowel plus 25 ms of padding (see min_vowel_duration_ms below).
+FASTTRACK_FLOOR_MS = 39
+
+
+def _vowel_label_pattern(labelset_parser):
+    """The regex new-fave uses to decide which phone labels are vowels.
+
+    CMU ARPABET vowels carry a stress digit ("AY1"; combined pre-liquid labels
+    like "UHL1" too). The other languages' parser files name their vowels in a
+    "rematches" rule that returns "vowel". None if it can't be worked out.
+    """
+    if labelset_parser == "cmu_parser":
+        return re.compile(r"^[A-Z]+[0-2]$")
+    data = yaml.safe_load(Path(labelset_parser).read_text())
+    for prop in data.get("properties", []):
+        for rule in prop.get("rules", []):
+            if rule.get("return") != "vowel":
+                continue
+            for cond in rule.get("conditions", []):
+                if cond.get("relation") == "rematches":
+                    return re.compile(cond["set"])
+    return None
+
+
+def _no_measurable_vowels_message(textgrid_path, labelset_parser, min_vowel_duration_ms):
+    """Explain a new-fave failure caused by having no vowel long enough to measure.
+
+    Only called after new-fave has already failed, to tell the user why when
+    the reason is one they can understand. Returns None when some vowel was
+    long enough, since then the failure was something else.
+    """
+    pattern = _vowel_label_pattern(labelset_parser)
+    if pattern is None:
+        return None
+    phone_tier = tgt.io.read_textgrid(str(textgrid_path)).tiers[1]  # (word, phone) — checked above
+    durations = [(iv.end_time - iv.start_time) * 1000
+                 for iv in phone_tier if pattern.match(iv.text.strip())]
+
+    if not durations:
+        return ("No vowels were found in the aligned TextGrid, so there was nothing for "
+                "new-fave to measure. This happens when a recording has little or no speech, "
+                "or when an uploaded TextGrid's phone labels don't match the selected "
+                "language's dictionary.")
+
+    # By default new-fave measures vowels longer than 50 ms, and about half of
+    # those exactly 50 ms long; a user setting keeps every vowel at least that
+    # long. Either way nothing under the FastTrack floor can be measured.
+    if min_vowel_duration_ms is None:
+        measurable = [d for d in durations if d > 50.5 and d >= FASTTRACK_FLOOR_MS]
+        rule = "new-fave only measures vowels longer than 50 ms"
+    else:
+        measurable = [d for d in durations
+                      if d >= min_vowel_duration_ms - 0.5 and d >= FASTTRACK_FLOOR_MS]
+        rule = f"your Minimum vowel duration setting is {min_vowel_duration_ms} ms"
+    if measurable:
+        return None
+
+    longest = round(max(durations))
+    if len(durations) == 1:
+        found = f"The only vowel in this recording is {longest} ms long"
+    else:
+        found = (f"This recording has {len(durations)} vowels, but the longest is only "
+                 f"{longest} ms")
+    message = (f"{found}, and {rule}, so there was nothing for new-fave to measure. "
+               "This usually means a very short recording or one with very little speech.")
+    if min_vowel_duration_ms is None or min_vowel_duration_ms > 40:
+        message += (" You can lower the Minimum vowel duration (in the formant step's "
+                    "Advanced options) to as little as 40 ms; vowels shorter than that "
+                    "can't be measured.")
+    return message
 
 
 def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
@@ -252,6 +327,7 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
     # failure (e.g. a corrupt or mislabeled audio file), warning instead of
     # raising. Capture that warning so a None result produces a clear error
     # here instead of a confusing AttributeError inside write_data().
+    labelset_parser = config.get("labelset_parser", lang_defaults["labelset_parser"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         speakers = fave_audio_textgrid(
@@ -259,11 +335,22 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
             extraction_textgrid_path,
             speakers=config.get("speakers", "all"),
             recode_rules=config.get("recode_rules", recode_rules_default),
-            labelset_parser=config.get("labelset_parser", lang_defaults["labelset_parser"]),
+            labelset_parser=labelset_parser,
             point_heuristic=config.get("point_heuristic", lang_defaults["point_heuristic"]),
             ft_config=ft_config,
             include_overlaps=include_overlaps,
         )
+
+    # If new-fave failed because no vowel was long enough to measure (or
+    # there were no vowels at all), say so -- read before the pre-liquid
+    # extraction copy is deleted below, since that's the grid new-fave saw.
+    no_vowels_message = None
+    if speakers is None:
+        try:
+            no_vowels_message = _no_measurable_vowels_message(
+                extraction_textgrid_path, labelset_parser, min_vowel_duration_ms)
+        except Exception:
+            pass  # the explanation is best-effort; fall through to the generic error
 
     if combine_preliquid:
         # Throwaway file, not meant to be part of the user's download -- the
@@ -272,6 +359,8 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
         extraction_textgrid_path.unlink(missing_ok=True)
 
     if speakers is None:
+        if no_vowels_message:
+            raise UserFacingError(no_vowels_message)
         detail = "; ".join(str(w.message) for w in caught) or "no further detail was reported by new-fave"
         raise RuntimeError(f"new-fave failed to process {audio_path.name}: {detail}")
 

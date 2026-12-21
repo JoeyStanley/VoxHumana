@@ -39,6 +39,7 @@ Your download is a ZIP file containing:
 - **transcript.json** — Whisper output: full text plus word-level timestamps and segment confidence scores.
 - **\*.TextGrid** — MFA-aligned Praat TextGrid with a word tier and a phone tier. Open in [Praat](https://www.praat.org) alongside your audio to inspect the alignment.
 - **newfave_output/** — new-fave results directory. The main file is a CSV with one row per vowel token. Key columns: `word`, `phone`, `F1`–`F4` (Hz), normalized values, `duration` (seconds), and `time` (midpoint timestamp).
+- **error.txt** — only if the job failed, in the "Download partial results" ZIP: which step failed, what went wrong, and which steps finished first.
 
 ### Analyzing your results
 

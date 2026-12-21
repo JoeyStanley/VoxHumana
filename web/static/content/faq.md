@@ -70,6 +70,7 @@ Your ZIP download includes:
 - **transcript.json** — Whisper's transcript: text, word-level timestamps, and segment confidence scores.
 - **\*.TextGrid** — Praat TextGrid with word and phone tiers from MFA forced alignment.
 - **newfave_output/** — new-fave's CSV of vowel formant measurements (F1–F4 in Hz, normalized values, duration, timestamp, word, and phone label).
+- **error.txt** — only if the job failed, in the "Download partial results" ZIP: which step failed, what went wrong, and which steps finished first.
 
 See the User Guide for a fuller description of the CSV columns.
 
