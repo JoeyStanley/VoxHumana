@@ -386,10 +386,11 @@
       </div>
       <div class="progress-filename" id="progress-filename"></div>
       <div class="progress-step-label" id="progress-step-label">Starting…</div>
+      <div class="progress-estimate" id="progress-estimate"></div>
       <div class="progress-fun-label" id="progress-fun-label"></div>
       <div class="progress-note">
-        Processing time scales with recording length — a 1-hour interview may take up to an hour.
-        Keep this tab open; the page will update automatically when results are ready.
+        Time estimates are rough, based on past jobs of similar length, and can change as other
+        jobs join the queue. Keep this tab open; the page will update automatically when results are ready.
       </div>
       <div class="progress-note" style="margin-top:6px">Job ID: <code id="running-job-id"></code></div>
       <button type="button" class="btn-outline cancel-job-btn" id="cancel-job-btn" onclick="cancelPrimaryJob()">Cancel job</button>
@@ -563,6 +564,7 @@
 
   // ─── State ────────────────────────────────────────────────────────────────────
   let selectedFile     = null;
+  let selectedFileDuration = 0;   // seconds, read in the browser for the time estimate (0 = unknown)
   let selectedTextGrid = null;
   let selectedOovDictionary = null;
   let currentJobId        = null;
@@ -667,6 +669,14 @@
     const fn = document.getElementById('drop-filename');
     fn.textContent   = file.name;
     fn.style.display = 'block';
+    // The time estimate beside Submit needs the file's length.
+    selectedFileDuration = 0;
+    refreshQueueStatus();
+    probeAudioDuration(file).then((seconds) => {
+      if (selectedFile !== file) return;  // another file was picked meanwhile
+      selectedFileDuration = seconds;
+      refreshQueueStatus();
+    });
   }
 
   // TextGrid upload
@@ -1758,7 +1768,14 @@
       document.title = BASE_TAB_TITLE;
       return;
     }
-    const status = tracked.length === 1 ? singleJobTabTitle(tracked[0]) : multiJobTabTitle(tracked);
+    let status = tracked.length === 1 ? singleJobTabTitle(tracked[0]) : multiJobTabTitle(tracked);
+    // One job also shows its time left, kept short: "Aligning… · ~3 min left".
+    const left = tracked.length === 1 && timeLeftText(tracked[0])
+      ? roundedEstimateMinutes(tracked[0].estimated_seconds_left) : null;
+    if (left) {
+      const h = Math.floor(left / 60), m = left % 60;
+      status += ` · ~${h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`} left`;
+    }
     document.title = `${status} — VoxHumana`;
   }
 
@@ -1939,6 +1956,7 @@
           ${spinnerHtml}
           <div class="progress-filename">${escapeHtml(row.audioName || '')}</div>
           <div class="progress-step-label">${escapeHtml(stepLabel)}</div>
+          ${settled ? '' : `<div class="progress-estimate">${escapeHtml(timeLeftText(row.lastJob))}</div>`}
           ${settledHtml}
           <div class="progress-note" style="margin-top:6px">Job ID: <code>${escapeHtml(row.jobId || '(pending)')}</code></div>
           ${cancelHtml}
@@ -2230,6 +2248,7 @@
     updateTextGridHint();
     checkStepCombination();
     maybeLoadTierPicker();
+    refreshQueueStatus();
   }
 
   function toggleStep(id) {
@@ -2248,6 +2267,7 @@
     updateTextGridHint();
     checkStepCombination();
     maybeLoadTierPicker();
+    refreshQueueStatus();
   }
 
   // ─── Submit ───────────────────────────────────────────────────────────────────
@@ -2361,6 +2381,7 @@
     primaryJobSnapshot = job;
     updateTrack(job.step);
     document.getElementById('progress-step-label').textContent = job.step_name || 'Processing…';
+    document.getElementById('progress-estimate').textContent = timeLeftText(job);
     updateTabTitle();
 
     if (job.status === 'done') {
@@ -2442,6 +2463,7 @@
     updateTrack(5);
     document.querySelector('#state-running .progress-spinner').style.display = 'none';
     document.getElementById('progress-step-label').textContent = 'Done';
+    document.getElementById('progress-estimate').textContent = '';
     stopFunMessages();
     document.getElementById('primary-done-inline').style.display = '';
   }
@@ -2451,6 +2473,7 @@
     updateTrack(0);
     document.querySelector('#state-running .progress-spinner').style.display = 'none';
     document.getElementById('progress-step-label').textContent = cancelled ? 'Cancelled' : 'Failed';
+    document.getElementById('progress-estimate').textContent = '';
     stopFunMessages();
     document.getElementById('primary-error-inline-title').textContent = cancelled ? '✕ Cancelled' : '✕ Processing failed';
     document.getElementById('primary-error-inline-partial').style.display = cancelled ? 'none' : '';
@@ -2640,6 +2663,7 @@
     currentJobId         = null;
     currentDownloadToken = null;
     selectedFile     = null;
+    selectedFileDuration = 0;
     selectedTextGrid = null;
     selectedOovDictionary = null;
 
@@ -2747,15 +2771,31 @@
   let lastQueueInfo   = null;   // latest /api/queue response
   let classCodeActive = false;  // the Class code field holds a currently active code
 
+  let queueStatusSeq  = 0;      // ignore replies to superseded requests
+
+  // Also called whenever something the estimate depends on changes: the
+  // file, the Whisper model, which steps are on, or the class code.
   async function refreshQueueStatus() {
     if (appViewState !== 'form' || inDocs) return;
-    try {
-      const res = await fetch(`${ROOT_PATH}/api/queue`);
-      if (!res.ok) throw new Error();
-      lastQueueInfo = await res.json();
-    } catch (e) {
-      lastQueueInfo = null;
+    const seq = ++queueStatusSeq;
+    const params = new URLSearchParams();
+    if (selectedFile && selectedFileDuration > 0) {
+      params.set('audio_seconds', selectedFileDuration.toFixed(1));
+      params.set('whisper_model', document.getElementById('whisper-model').value);
+      params.set('transcription', stepActive.transcription);
+      params.set('alignment', stepActive.alignment);
+      params.set('formants', stepActive.formants);
+      params.set('submitter_id', vxhSubmitterId());
+      params.set('priority', classCodeActive);
     }
+    let info = null;
+    try {
+      const res = await fetch(`${ROOT_PATH}/api/queue?${params}`);
+      if (!res.ok) throw new Error();
+      info = await res.json();
+    } catch (e) {}
+    if (seq !== queueStatusSeq) return;
+    lastQueueInfo = info;
     renderQueueStatus();
   }
 
@@ -2764,6 +2804,32 @@
     if (total < 60) return plural(total, 'minute');
     const h = Math.floor(total / 60), m = total % 60;
     return m ? `${plural(h, 'hour')} and ${plural(m, 'minute')}` : plural(h, 'hour');
+  }
+
+  // "about 6 minutes", "about 25 minutes", "about 1 hour and 20 minutes".
+  // Rounded more coarsely as the time grows: the estimates are rough (most
+  // jobs land within about 0.6–1.6× of them), so finer numbers would be false
+  // precision. Returns null under a minute; callers word that case themselves.
+  function roundedEstimateMinutes(seconds) {
+    const minutes = seconds / 60;
+    if (!(minutes >= 1)) return null;
+    const step = minutes < 10 ? 1 : minutes < 60 ? 5 : 10;
+    return Math.max(1, Math.round(minutes / step) * step);
+  }
+
+  function fmtEstimate(seconds) {
+    const minutes = roundedEstimateMinutes(seconds);
+    return minutes ? 'about ' + fmtMinutesLeft(minutes) : null;
+  }
+
+  // "About 12 minutes left", for the progress screen, job panels and tab title.
+  function timeLeftText(job) {
+    if (!job || typeof job.estimated_seconds_left !== 'number') return '';
+    if (job.step_name === 'Cancelling…') return '';
+    const est = fmtEstimate(job.estimated_seconds_left);
+    // A job that has run past its estimate shows 0 seconds left — it may
+    // still be a while, so don't promise "under a minute".
+    return est ? `${est[0].toUpperCase()}${est.slice(1)} left` : 'Should finish soon';
   }
 
   // Re-rendered on every queue poll and whenever the Class code check
@@ -2775,11 +2841,30 @@
     const q = lastQueueInfo;
     if (!q) return;
     const n = q.queue_length;
+    const jobsInQueue = `There ${n === 1 ? 'is 1 job' : `are ${n} jobs`} currently in the queue.`;
     const line = document.createElement('div');
-    line.textContent = !n
-      ? 'There are no jobs currently in the queue, so your job will start right away.'
-      : `There ${n === 1 ? 'is 1 job' : `are ${n} jobs`} currently in the queue. Your job will be ` +
-        'added to that queue depending on how long it\'s estimated to take to process.';
+    const e = q.estimate;
+    if (e) {
+      // The wait comes from the queue's own fair-share prediction, so a short
+      // file can be told it starts right away even behind a long queue.
+      const processing = fmtEstimate(e.processing_seconds) || 'less than a minute';
+      const wait = fmtEstimate(e.wait_seconds);
+      if (!n) {
+        line.textContent = 'There are no jobs currently in the queue, so your job will start ' +
+          `right away. It should take ${processing} to process.`;
+      } else if (!wait) {
+        line.textContent = `${jobsInQueue} Your job should start within a minute and take ` +
+          `${processing} to process.`;
+      } else {
+        line.textContent = `${jobsInQueue} Your job should start in ${wait} and take ` +
+          `${processing} to process.`;
+      }
+    } else {
+      line.textContent = !n
+        ? 'There are no jobs currently in the queue, so your job will start right away.'
+        : `${jobsInQueue} Your job will be added to that queue depending on how long it's ` +
+          'estimated to take to process.';
+    }
     el.appendChild(line);
     if (q.class_priority_minutes_left && !classCodeActive) {
       const note = document.createElement('div');
@@ -2806,22 +2891,28 @@
       : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
+  // Priority changes how long a new job would wait, so re-fetch the estimate.
+  function setClassCodeActive(active) {
+    const changed = active !== classCodeActive;
+    classCodeActive = active;
+    renderQueueStatus();
+    if (changed && selectedFile) refreshQueueStatus();
+  }
+
   async function checkClassCode() {
     const code = classCodeInput.value.trim();
     const seq = ++classCodeSeq;
     classCodeStatus.className = 'class-code-status';
     if (!code) {
       classCodeStatus.textContent = '';
-      classCodeActive = false;
-      renderQueueStatus();
+      setClassCodeActive(false);
       return;
     }
     try {
       const res = await fetch(`${ROOT_PATH}/api/class-code?code=${encodeURIComponent(code)}`);
       const info = await res.json();
       if (seq !== classCodeSeq) return;  // a newer keystroke's check is in flight
-      classCodeActive = !!(info.valid && info.active);
-      renderQueueStatus();
+      setClassCodeActive(!!(info.valid && info.active));
       if (!info.valid) {
         classCodeStatus.textContent = 'Code not recognized — check the spelling.';
         classCodeStatus.classList.add('bad');
@@ -2843,6 +2934,7 @@
     clearTimeout(classCodeTimer);
     classCodeTimer = setTimeout(checkClassCode, 400);
   });
+  document.getElementById('whisper-model').addEventListener('change', refreshQueueStatus);
   setInterval(() => { if (!document.hidden) refreshQueueStatus(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshQueueStatus(); });
 

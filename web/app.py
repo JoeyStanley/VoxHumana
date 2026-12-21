@@ -53,7 +53,7 @@ from pipeline.tier_selection import (
     extract_utterance_tier,
     normalize_textgrid_encoding,
 )
-from web.scheduler import FairScheduler, QueuedJob, estimate_stage_times
+from web.scheduler import FairScheduler, QueuedJob, WHISPER_TIME, estimate_stage_times
 from web.killable import StepProcess, StepKilled
 from web.class_codes import ClassCodeStore, code_status
 from pipeline.languages import (
@@ -2129,6 +2129,23 @@ async def create_job(
     return JSONResponse({"job_id": job_id, "download_token": download_token})
 
 
+def _estimated_seconds_left(job_id: str, stage: str) -> Optional[float]:
+    """Rough time until a queued or running job finishes, waiting included.
+
+    Uses the per-step estimates in web/scheduler.py, so it's only as good as
+    they are (most jobs land within about 0.6–1.6× of them). Time spent
+    waiting for the alignment queue after Whisper isn't predicted; it's
+    usually short, since alignment is the quicker half.
+    """
+    run = _job_runs.get(job_id)
+    seconds = _QUEUES[stage].seconds_until_done(job_id)
+    if run is None or seconds is None:
+        return None
+    if stage == "transcribe" and PIPELINE:
+        seconds += run.align_cost
+    return seconds
+
+
 def _job_status_payload(job_id: str) -> Optional[dict]:
     """Return a job's status dict (with queue position filled in), or None if unknown.
 
@@ -2148,6 +2165,9 @@ def _job_status_payload(job_id: str) -> Optional[dict]:
     if job["status"] not in ("queued", "running") or stage is None:
         return job
     queue = _QUEUES[stage]
+    seconds_left = _estimated_seconds_left(job_id, stage)
+    if seconds_left is not None:
+        job["estimated_seconds_left"] = round(seconds_left)
     order = queue.predicted_order()
     if job_id not in order:
         if job["status"] == "queued":
@@ -2204,11 +2224,51 @@ async def get_jobs_status(ids: str):
 
 
 @app.get("/api/queue")
-async def get_queue():
+async def get_queue(
+    request: Request,
+    audio_seconds: Optional[float] = None,
+    whisper_model: str = "small",
+    transcription: bool = True,
+    alignment: bool = True,
+    formants: bool = True,
+    submitter_id: Optional[str] = None,
+    priority: bool = False,
+):
     """Current queue size, shown on the form before submitting.
 
     Only counts are exposed — never job IDs, which double as status lookup keys.
+
+    With audio_seconds (and the form's other settings), also returns a rough
+    estimate for that file: how long it would wait before starting, and how
+    long it would take to process. The wait comes from the same fair-share
+    prediction the queue uses, so it accounts for who's asking (submitter_id,
+    as sent on submit) and for class-code priority. The estimate only ever
+    reveals totals, never anything about other people's jobs.
     """
+    estimate = None
+    if audio_seconds is not None and 0 < audio_seconds <= 24 * 3600 and (
+        transcription or alignment or formants
+    ):
+        model = whisper_model if whisper_model in WHISPER_TIME else "small"
+        transcribe_cost, align_cost = estimate_stage_times(
+            audio_seconds, model, transcription, alignment, formants,
+        )
+        if PIPELINE:
+            stage = "transcribe" if transcription else "align"
+            first_cost = transcribe_cost if transcription else align_cost
+        else:  # one queue runs the whole job
+            stage, first_cost = "transcribe", transcribe_cost + align_cost
+        submitter = (
+            submitter_id if submitter_id and _SUBMITTER_ID_RE.match(submitter_id)
+            else f"ip:{_get_client_ip(request)}"
+        )
+        hypothetical = QueuedJob("(estimate)", submitter, first_cost,
+                                 "priority" if priority else None)
+        estimate = {
+            "wait_seconds": round(_QUEUES[stage].wait_for_new_job(hypothetical)),
+            "processing_seconds": round(transcribe_cost + align_cost),
+        }
+
     running = sum(q.running_count() for q in _QUEUES.values())
     waiting = sum(q.pending_count() for q in _QUEUES.values())
     # While a class window is open, the form warns people without the code
@@ -2225,6 +2285,7 @@ async def get_queue():
         "waiting": waiting,
         "submitters": len(transcribe_queue.submitters() | align_queue.submitters()),
         "class_priority_minutes_left": priority_minutes_left,
+        "estimate": estimate,
     })
 
 
@@ -2264,16 +2325,28 @@ async def check_class_code(code: str = ""):
     })
 
 
+def _fill_page(page: Path) -> str:
+    """An HTML page with its placeholders filled in.
+
+    style.css gets a ?v= tag that changes whenever the file does. The server
+    sends no caching headers, so without it a browser could keep using its
+    cached copy after a deploy, and new parts of the page showed up unstyled.
+    """
+    css_hash = hashlib.sha256((page.parent / "style.css").read_bytes()).hexdigest()[:12]
+    html = page.read_text()
+    html = html.replace("__ROOT_PATH__/style.css", f"__ROOT_PATH__/style.css?v={css_hash}")
+    html = html.replace("__ROOT_PATH__", ROOT_PATH)
+    html = html.replace("__VERSION__", APP_VERSION)
+    return html
+
+
 # ─── Admin (class codes + queue view) ─────────────────────────────────────────
 # Not linked from the site. Every /api/admin route requires the token from
 # data/admin_token.txt as `Authorization: Bearer <token>`.
 
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 async def serve_admin():
-    html = _ADMIN_HTML.read_text()
-    html = html.replace("__ROOT_PATH__", ROOT_PATH)
-    html = html.replace("__VERSION__", APP_VERSION)
-    return HTMLResponse(html)
+    return HTMLResponse(_fill_page(_ADMIN_HTML))
 
 
 @app.get("/api/admin/class-codes")
@@ -2394,10 +2467,7 @@ async def download_results(job_id: str, token: str = ""):
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def serve_index():
-    html = _INDEX_HTML.read_text()
-    html = html.replace("__ROOT_PATH__", ROOT_PATH)
-    html = html.replace("__VERSION__", APP_VERSION)
-    return HTMLResponse(html)
+    return HTMLResponse(_fill_page(_INDEX_HTML))
 
 
 # Serve static files last so API routes take priority

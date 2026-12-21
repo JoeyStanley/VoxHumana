@@ -179,24 +179,6 @@ credential.
 
 ---
 
-## Processing time estimates for users
-
-The page still says: "Processing time scales with recording length — a 1-hour interview
-may take up to an hour." Per-job time estimates already exist (fitted from `summary.jsonl`
-in `web/scheduler.py`, shown on the admin page), but users never see them. To do:
-
-- Show the estimate on the progress screen: "Estimated time remaining: ~12 min"
-  Update it as steps complete and actual step times are known.
-
-### Notes
-- Whisper is the dominant cost (~1× real-time without GPU, ~0.1× with GPU)
-- MFA is fast (<1 min for most interviews)
-- new-fave is fast (<1 min)
-- Estimate should probably be shown *before* submit (on the form) so users can
-  decide whether to use close-tab mode or keep the tab open
-
----
-
 ## CLI debugging tool (explore whether this is needed)
 
 The web UI already shows step-by-step progress and surfaces error messages with
@@ -279,9 +261,9 @@ The two-queue fair-share scheduler is in place (0.18.2). Still to do:
   (`_follow_thread_target()` in `pipeline/transcribe_with_whisper.py` is where a pause would
   go), and run 2–3 alignment jobs side by side. Running several MFA jobs at once needs testing
   first. Open question: preempt for class codes only, or for short jobs too?
-- Refit the time estimates in `web/scheduler.py` once there are ~20–30 jobs on the new
-  hardware (filter `summary.jsonl` on `cpu_cores` and `pipeline`). Revisit Small vs. Turbo
-  as the default then: Turbo may be much faster without the old memory pressure.
+- Small vs. Turbo as the default: refit on the 6-core server (Dec 2026), Turbo is still about
+  3× slower than Small (0.95 vs. 0.33 seconds per second of audio), so the old memory pressure
+  wasn't the main cost.
 - Auto-deploy (`scripts/deploy.sh`) restarts the server on every push, which wipes the
   in-memory queue and kills the running job. Consider waiting until the queue is idle.
 - Tune the cost weights in `web/scheduler.py` against `data/logs/summary.jsonl`.

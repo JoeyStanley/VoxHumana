@@ -483,6 +483,12 @@ textarea:focus {
   color: var(--pb);
   letter-spacing: 0.03em;
 }
+.progress-estimate {
+  font-size: 12px;
+  color: var(--pbm);
+  margin-top: 2px;
+}
+.progress-estimate:empty { display: none; }
 .progress-fun-label {
   font-size: 11px;
   font-style: italic;

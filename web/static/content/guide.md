@@ -28,9 +28,12 @@ of what forced alignment does and when you might need different settings.
 
 ### Submit and wait
 
-Click **Submit** and keep the tab open. Processing time scales with recording length: a
-60-minute interview takes roughly 60 minutes on a CPU-only server. The page updates
-automatically when results are ready.
+Click **Submit** and keep the tab open. Once you pick a file, the page estimates how long it
+will wait in the queue and how long it will take to process, based on its length, the Whisper
+model, and which steps are on. While it runs, the page (and the browser tab's title) shows about
+how much time is left. A 60-minute interview takes roughly 40 minutes with the default Small
+model. The estimates are rough: a job can finish in a little over half the estimated time, or
+take half again as long. The page updates automatically when results are ready.
 
 ### Output files
 
@@ -70,9 +73,11 @@ Or use Audacity: File → Export → Export Multiple, splitting by time interval
 
 ### If processing is taking too long
 
-Whisper is the bottleneck: without a GPU it runs at roughly 1× real-time. Options:
+Whisper is the slowest step. On the VoxHumana server, the default **Small** model
+transcribes in about a third of the recording's length, **Turbo** in about its full length,
+and **Large** in about 1.4 times its length. Options:
 
-- Switch to the **Small** or **Medium** Whisper model (significantly faster, slightly less accurate on dialectal speech)
+- Use the **Small** (default) or **Medium** Whisper model instead of Turbo or Large (much faster, slightly less accurate on dialectal speech)
 - Split into shorter segments and process them in parallel on separate machines
 - Run VoxHumana locally on a machine with a GPU — see the [README](https://github.com/JoeyStanley/VoxHumana) for setup instructions
 

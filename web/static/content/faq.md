@@ -14,8 +14,9 @@ This creates 30-minute chunks. Adjust `-segment_time` as needed (value is in sec
 ### Processing is taking a very long time.
 
 Transcription is the slowest step. On the VoxHumana server, the default **Small** model takes
-about 50 minutes for a 60-minute interview, and **Turbo** takes about 3 hours. Your job may also
-wait in the queue behind other people's. If you don't need a transcript, uploading your own
+about 20 minutes to transcribe a 60-minute interview, and **Turbo** takes about an hour; aligning
+and measuring vowels add roughly 20 minutes more. The page shows an estimate before you submit
+and the time left while your job runs. Your job may also wait in the queue behind other people's. If you don't need a transcript, uploading your own
 TextGrid skips Whisper entirely. You can also run VoxHumana locally on a GPU-equipped machine,
 where Whisper is much faster.
 
