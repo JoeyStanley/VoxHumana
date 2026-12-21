@@ -32,7 +32,7 @@ Here are some key differences between VxH and DARLA:
 
 *Vox Humana* is Latin for "human voice" (Modern Ecclesiastical [pronunciation](https://en.wiktionary.org/wiki/vox_humana): [ˈvɔks uˈmaː.na]).
 It is also the name of a classic pipe organ stop. This organ motif appears in several places in VxH. The color palette is inspired by the façade of [Salt Lake Tabernacle organ](https://en.wikipedia.org/wiki/Salt_Lake_Tabernacle_organ). 
-This theme is shared with with [Pipeline](https://stanley.byu.edu/pipeline/), another web-based tool that takes the output of VxH and create interactive vowel plots. 
+This theme is shared with [Pipeline](https://stanley.byu.edu/pipeline/), another web-based tool that takes the output of VxH and create interactive vowel plots. 
 
 I chose the organ theme in part because of the play on words with *pipeline* but also because I play the organ and I wanted to add a personal flair to this tool. *Vox Humana* was a natural choice for the name of a project that intersects nerdy organ knowledge with the human voice; you can learn more about the Vox Humana organ stop [here](http://www.organstops.org/v/VoxHumana.html).
 
