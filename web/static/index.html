@@ -572,6 +572,8 @@
   let inDocs           = false;
   let appViewState     = 'form';
   let completionSoundEnabled = false;
+  let primaryJobSnapshot = null;  // latest status reply for the primary job, for the tab title
+  const BASE_TAB_TITLE   = document.title;
 
   // Fun rotating status messages shown under the real step label while a job
   // is running — purely decorative, doesn't reflect actual pipeline state.
@@ -1697,12 +1699,72 @@
     setRowStatus(row, job.status);
     row.stepName = job.step_name;
     row.cancelled = !!job.cancelled;
+    row.lastJob = job;
     if (job.status === 'done' || job.status === 'error') {
       if (job.status === 'error') row.errorMessage = job.error || 'An unknown error occurred.';
       else if (row.soundEnabled) playCompletionSound();
     }
     updateConfirmedJobPanel(row.rowId);
     renderSummaryBar();
+    updateTabTitle();
+  }
+
+  // ─── Browser tab title ────────────────────────────────────────────────────────
+  // The tab title follows the jobs on this page, so people can keep an eye on
+  // progress from another tab. One job shows its place in line or its current
+  // step; several jobs show how many are running, queued, done, and failed.
+  const TAB_TITLE_STEPS = {
+    1: 'Transcribing…', 2: 'Transcribing…', 3: 'Aligning…', 4: 'Extracting formants…',
+  };
+
+  function singleJobTabTitle(job) {
+    if (job.status === 'done')  return '✓ Results ready';
+    if (job.status === 'error') return job.cancelled ? 'Cancelled' : '✗ Failed';
+    if (job.step_name === 'Cancelling…') return 'Cancelling…';
+    // queue_ahead is only present while the job waits in a queue. A "running"
+    // job that has it has been transcribed and is waiting for alignment.
+    if (typeof job.queue_ahead === 'number') {
+      const ahead = job.queue_ahead;
+      if (job.status === 'running') return ahead ? `Waiting to align (${ahead} ahead)` : 'Next to align';
+      return ahead ? `Queued (${ahead} ahead)` : 'Next in line';
+    }
+    if (job.status === 'queued') return 'Starting…';
+    return TAB_TITLE_STEPS[job.step] || 'Processing…';
+  }
+
+  function multiJobTabTitle(trackedJobs) {
+    const count = (test) => trackedJobs.filter(test).length;
+    const running = count(j => j.status === 'running');
+    const queued  = count(j => j.status === 'queued');
+    const done    = count(j => j.status === 'done');
+    const failed  = count(j => j.status === 'error' && !j.cancelled);
+    const parts = [];
+    if (running) parts.push(`${running} running`);
+    if (queued)  parts.push(`${queued} queued`);
+    if (done)    parts.push(`${done} done`);
+    if (failed)  parts.push(`${failed} failed`);
+    if (!parts.length) return 'Cancelled';
+    const finished = !running && !queued;
+    return (finished && !failed ? '✓ ' : '') + parts.join(', ');
+  }
+
+  function updateTabTitle() {
+    const tracked = [];
+    if (currentJobId && primaryJobSnapshot) tracked.push(primaryJobSnapshot);
+    batchRows.forEach(row => {
+      if (row.jobId && row.jobStatus) tracked.push(row.lastJob || { status: row.jobStatus, cancelled: row.cancelled });
+    });
+    if (!tracked.length) {
+      document.title = BASE_TAB_TITLE;
+      return;
+    }
+    const status = tracked.length === 1 ? singleJobTabTitle(tracked[0]) : multiJobTabTitle(tracked);
+    document.title = `${status} — VoxHumana`;
+  }
+
+  // Shown while the primary file uploads, before there's a job to track.
+  function setUploadTabTitle(frac) {
+    document.title = (frac >= 1 ? 'Adding to queue…' : `Uploading ${Math.round(frac * 100)}%`) + ' — VoxHumana';
   }
 
   function downloadRowResults(rowId) {
@@ -1997,6 +2059,7 @@
 
     currentJobId         = primary.rec.job_id;
     currentDownloadToken = primary.rec.download_token;
+    primaryJobSnapshot   = primary.job;
     buildPipelineTrack();
     updateBatchAddZoneCopy();
 
@@ -2034,10 +2097,12 @@
       row.jobStatus = job.status;
       row.errorMessage = job.error || null;
       row.cancelled = !!job.cancelled;
+      row.lastJob = job;
       row.collapsed = job.status === 'queued'; // matches the normal default: only "upcoming" starts collapsed
       batchRows.push(row);
     });
     renderBatchTable();
+    updateTabTitle();
     ensureGlobalPolling();
   }
 
@@ -2269,9 +2334,11 @@
       // add it to the queue — say so instead of sitting on "100%".
       const body = await uploadJobFormData(data, (frac) => {
         btn.textContent = frac >= 1 ? 'Adding to queue…' : `Uploading… ${Math.round(frac * 100)}%`;
+        setUploadTabTitle(frac);
       });
       currentJobId         = body.job_id;
       currentDownloadToken = body.download_token;
+      primaryJobSnapshot   = { status: 'queued' };
       vxhSaveJob({ job_id: currentJobId, download_token: currentDownloadToken, filename: selectedFile.name, submitted_at: new Date().toISOString() });
       clearBatchAddState(); // in case a previous job's "process additional files" state is still around
       updateBatchAddZoneCopy();
@@ -2291,8 +2358,10 @@
 
   // ─── Polling ──────────────────────────────────────────────────────────────────
   function handlePrimaryJobUpdate(job) {
+    primaryJobSnapshot = job;
     updateTrack(job.step);
     document.getElementById('progress-step-label').textContent = job.step_name || 'Processing…';
+    updateTabTitle();
 
     if (job.status === 'done') {
       primarySettled = true;
@@ -2509,6 +2578,7 @@
     document.getElementById('state-docs').style.display    = d ? '' : 'none';
     if (!d && state === 'running') startFunMessages(); else stopFunMessages();
     if (!d && state === 'form') refreshQueueStatus();
+    updateTabTitle();
     // Show track only during processing/results, never on the form or docs
     const showTrack = !d && state !== 'form';
     document.getElementById('pipeline-track').style.display = showTrack ? '' : 'none';
