@@ -470,7 +470,7 @@
       <div class="error-contact" id="error-contact">
         <p>Need help? Email <a href="mailto:voxhumana.ling@gmail.com">voxhumana.ling@gmail.com</a> and include:</p>
         <ul>
-          <li>Your <strong>Job ID</strong>: <code id="error-job-id"></code></li>
+          <li id="error-job-id-line">Your <strong>Job ID</strong>: <code id="error-job-id"></code></li>
           <li>The files you uploaded:
             <ul id="error-uploaded-files"></ul>
           </li>
@@ -2634,11 +2634,18 @@
   // `cancelled`: the job was stopped on purpose, so there's no failure to
   // report and nothing left to download.
   function showError(message, files, cancelled) {
-    document.getElementById('error-title').textContent = cancelled ? 'Job cancelled' : 'Processing failed';
+    // No job ID means the server refused the upload at submit (it couldn't
+    // read the file, say): nothing ran, so there's no job to cite and no
+    // partial results to download.
+    const refused = !currentJobId;
+    document.getElementById('error-title').textContent =
+      cancelled ? 'Job cancelled' : refused ? 'Couldn\'t submit this file' : 'Processing failed';
     document.getElementById('error-contact').style.display = cancelled ? 'none' : '';
-    document.getElementById('error-partial-btn').style.display = cancelled ? 'none' : '';
+    document.getElementById('error-partial-btn').style.display = (cancelled || refused) ? 'none' : '';
     document.getElementById('error-message').textContent = message;
-    document.getElementById('error-job-id').textContent  = currentJobId || '(unavailable)';
+    document.getElementById('error-job-id-line').style.display = refused ? 'none' : '';
+    document.getElementById('error-job-id').textContent  = currentJobId || '';
+    if (refused && !files && selectedFile) files = [selectedFile.name];
     const fileList = document.getElementById('error-uploaded-files');
     fileList.innerHTML = '';
     (files || []).forEach(name => {

@@ -1,4 +1,5 @@
 import argparse
+import sys
 from pathlib import Path
 
 from pipeline.transcribe_with_whisper import transcribe
@@ -8,6 +9,9 @@ from pipeline.align_with_mfa import align_with_mfa
 from pipeline.extract_with_newfave import extract_with_newfave
 from pipeline.combine_textgrids import combine_textgrids
 from pipeline.languages import MFA_MODEL_BY_LANGUAGE, NEWFAVE_LANGUAGE_PRESETS
+from pipeline.audio import (
+    CONVERT_TO_WAV_EXTENSIONS, OUT_OF_PHASE_MESSAGE, channels_cancel_out, write_wav,
+)
 
 
 def run_pipeline(audio_path, job_dir, config=None):
@@ -53,7 +57,7 @@ def run_pipeline(audio_path, job_dir, config=None):
 
 def main():
     parser = argparse.ArgumentParser(description="Run the VoxHumana pipeline.")
-    parser.add_argument("audio_path", help="Path to the input .wav file")
+    parser.add_argument("audio_path", help="Path to the input audio file (.wav, .mp3, .flac, .m4a, .ogg, or .aiff)")
     parser.add_argument("job_dir", help="Directory for all intermediate and final output")
     parser.add_argument(
         "--language",
@@ -70,7 +74,19 @@ def main():
         "mfa": {"acoustic_model": mfa_model, "dictionary": mfa_model},
         "newfave": {"language": NEWFAVE_LANGUAGE_PRESETS.get(mfa_model, "en")},
     }
-    run_pipeline(args.audio_path, args.job_dir, config)
+
+    # Same preparation as a web upload: formats some step can't read
+    # correctly become WAV, and stereo whose channels cancel out is refused.
+    audio_path = Path(args.audio_path)
+    if audio_path.suffix.lower() in CONVERT_TO_WAV_EXTENSIONS:
+        Path(args.job_dir).mkdir(parents=True, exist_ok=True)
+        wav_path = Path(args.job_dir) / f"{audio_path.stem}.wav"
+        print(f"Converting {audio_path.name} to {wav_path} ...")
+        write_wav(audio_path, wav_path)
+        audio_path = wav_path
+    if channels_cancel_out(audio_path):
+        sys.exit(f"{audio_path.name}: {OUT_OF_PHASE_MESSAGE}")
+    run_pipeline(str(audio_path), args.job_dir, config)
 
 
 if __name__ == "__main__":

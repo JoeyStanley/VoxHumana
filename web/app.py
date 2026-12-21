@@ -13,6 +13,7 @@ import subprocess
 import random
 import secrets
 import tempfile
+import textwrap
 import tomllib
 import zipfile
 import traceback
@@ -44,6 +45,9 @@ from pipeline.extract_with_newfave import (
 )
 from pipeline.extract_with_fave import extract_with_fave, get_fave_version
 from pipeline.combine_textgrids import combine_textgrids
+from pipeline.audio import (
+    CONVERT_TO_WAV_EXTENSIONS, OUT_OF_PHASE_MESSAGE, channel_count, channels_cancel_out,
+)
 from pipeline.errors import UserFacingError
 from pipeline.tier_selection import (
     list_tier_names,
@@ -348,15 +352,28 @@ def _is_decodable_audio(path: Path) -> bool:
     return proc.returncode == 0
 
 
-# Accepted upload formats that a later step can't read, converted to WAV on
-# upload so every step gets the same file. MFA finds audio by extension and
-# silently skips .m4a files, then fails with "There were no files found for
-# this corpus"; the Praat 6.1 inside parselmouth, which new-fave reads
-# audio with, can't open .m4a or .ogg ("Not an audio file"), and no Praat
-# reads .m4a. Whisper reads all of them through ffmpeg.
+# Accepted upload formats that a later step can't read correctly, converted
+# to WAV on upload so every step gets the same file. MFA finds audio by
+# extension and silently skips .m4a files, then fails with "There were no
+# files found for this corpus"; the Praat 6.1 inside parselmouth, which
+# new-fave reads audio with, can't open .m4a or .ogg ("Not an audio file"),
+# and no Praat reads .m4a. Praat does open .mp3, but ignores the encoder
+# delay recorded in the file, so its audio starts ~35 ms later than what
+# Whisper and MFA (ffmpeg, libsndfile) decode: every vowel would be measured
+# 35 ms away from where MFA put it (measured 2026-12-21; F2 was off by a
+# median 236 Hz on a test file). Whisper reads all of them through ffmpeg.
 # (.aif isn't here: it's the same format as .aiff, which every step reads,
 # so it's only renamed - MFA doesn't recognize the shorter extension.)
-_CONVERT_TO_WAV_EXTENSIONS = {".m4a", ".ogg"}
+_CONVERT_TO_WAV_EXTENSIONS = CONVERT_TO_WAV_EXTENSIONS  # {".m4a", ".ogg", ".mp3"}
+
+# Why each converted format had to be converted, for the processing log.
+_CONVERSION_REASONS = {
+    ".m4a": "MFA skips .m4a files, and the Praat that new-fave uses can't open them",
+    ".ogg": "the Praat that new-fave uses can't open .ogg files",
+    ".mp3": ("the Praat that new-fave uses reads .mp3 files about 35 ms late (it "
+             "ignores the encoder delay stored in the file), which would put every "
+             "vowel measurement 35 ms away from where MFA aligned it"),
+}
 
 
 def _convert_to_wav(src: Path, dest: Path) -> bool:
@@ -633,14 +650,29 @@ def _write_processing_log(
     converted_from = jobs.get(job_id, {}).get("audio_converted_from")
     if converted_from:
         original = f"{stem}{converted_from}"
+        reason = _CONVERSION_REASONS.get(converted_from, "not every tool can read that format")
         ln("")
-        ln(f"  You uploaded a {converted_from} file. Not every tool in the pipeline can")
-        ln("  read that format (MFA skips .m4a files, and the Praat that new-fave")
-        ln("  uses can't open .m4a or .ogg), so VoxHumana converted it to WAV on")
-        ln("  upload, keeping its sample rate and channels. Every step below used")
-        ln("  the WAV file. To make the same file yourself:")
+        for text_line in textwrap.wrap(
+            f"You uploaded a {converted_from} file. VoxHumana converted it to WAV on "
+            f"upload, because {reason}. The WAV keeps the original sample rate and "
+            "channels. Every step below used the WAV file. To make the same file yourself:",
+            width=72,
+        ):
+            ln(f"  {text_line}")
         ln("")
         ln(f"    ffmpeg -i {original} -c:a pcm_s16le {audio_filename}")
+    channels = jobs.get(job_id, {}).get("audio_channels")
+    if channels and channels > 1:
+        ln("")
+        for text_line in textwrap.wrap(
+            f"This recording has {channels} channels. Whisper and the formant "
+            "measurement hear them mixed together into one. MFA would align only the "
+            "first (left) channel, so VoxHumana gave it the same mono mix instead. "
+            "If each speaker is on their own channel, everyone on "
+            "either channel is transcribed, aligned, and measured.",
+            width=72,
+        ):
+            ln(f"  {text_line}")
     ln("")
     ln(bar)
     ln("OUTPUT FILES")
@@ -794,7 +826,10 @@ def _write_processing_log(
         ln("To replicate what VoxHumana did offline in the command line:")
         ln("")
         ln(f"    # 1. Create corpus_dir/ containing:")
-        ln(f"    #      {audio_filename}")
+        if (jobs.get(job_id, {}).get("audio_channels") or 1) > 1:
+            ln(f"    #      {stem}.wav        (mono mix: ffmpeg -i {audio_filename} -ac 1 -c:a pcm_s16le corpus_dir/{stem}.wav)")
+        else:
+            ln(f"    #      {audio_filename}")
         ln(f"    #      {stem}.TextGrid   (utterance TextGrid from whisper_output/)")
         ln(f"    # 2. Run:")
         if oov_mode == "guess":
@@ -1243,6 +1278,7 @@ def _write_server_log(
         "total_seconds":             round(total_seconds, 1),
         "audio_size_bytes":          audio_size_bytes,
         "audio_converted_from":      converted_from,
+        "audio_channels":            jobs.get(job_id, {}).get("audio_channels"),
         "audio_duration_seconds":    audio_duration_seconds,
         "textgrid_duration_seconds": textgrid_duration_seconds,
         "queue_position_at_submission": queue_position,
@@ -1861,6 +1897,16 @@ async def create_job(
         audio_path = wav_path
         audio_converted_from = suffix.lower()
 
+    # Stereo whose channels cancel out when mixed (one channel's polarity
+    # inverted) leaves every step a near-silent mix: Whisper invents text and
+    # new-fave measures nothing. Catch it now rather than after the queue.
+    audio_channels = channel_count(audio_path)
+    if audio_channels and audio_channels > 1 and await asyncio.to_thread(
+        channels_cancel_out, audio_path
+    ):
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=f"{original_name}: {OUT_OF_PHASE_MESSAGE}")
+
     # If a TextGrid was uploaded (Transcribe skipped), route it to the right directory:
     #   - Align is running  → whisper_output/ (utterance TextGrid for MFA)
     #   - Align is skipped  → mfa_output/     (MFA-format TextGrid for new-fave)
@@ -2110,6 +2156,7 @@ async def create_job(
         "audio_filename": audio_path.name,
         # Original extension (".m4a") if the upload was converted to WAV.
         "audio_converted_from": audio_converted_from,
+        "audio_channels": audio_channels,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "download_token": download_token,
         # 1 = no one ahead (next up); >1 = that many jobs (including this one)

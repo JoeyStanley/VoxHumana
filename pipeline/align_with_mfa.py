@@ -3,6 +3,7 @@ import subprocess
 import shutil
 from pathlib import Path
 
+from pipeline.audio import channel_count, write_mono_mix
 from pipeline.errors import UserFacingError
 from pipeline.languages import MFA_G2P_MODEL_BY_DICTIONARY, mfa_dictionary_file, mfa_g2p_model_file
 
@@ -142,7 +143,12 @@ def align_with_mfa(audio_path, job_dir, config=None):
     corpus_dir = job_dir / "mfa_corpus"
     corpus_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(audio_path, corpus_dir / audio_path.name)
+    # MFA aligns only the first channel of a stereo file (see pipeline.audio),
+    # so give it the mono mix Whisper and the formant measurement hear.
+    if (channel_count(audio_path) or 1) > 1:
+        write_mono_mix(audio_path, corpus_dir / f"{audio_path.stem}.wav")
+    else:
+        shutil.copy2(audio_path, corpus_dir / audio_path.name)
 
     # Copy the Whisper utterance TextGrid as MFA's transcript input.
     # MFA accepts .TextGrid files alongside audio; each non-empty interval is

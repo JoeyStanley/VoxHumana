@@ -84,7 +84,7 @@ uv run uvicorn web.app:app --port 8000
 
 Then open [http://localhost:8000](http://localhost:8000) in your browser. It's the same interface as the online version. The first time you use a Whisper model, it downloads (about 460 MB for Small, the default), so that first job takes a few extra minutes.
 
-Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`, `.aif`. `.m4a` and `.ogg` uploads are converted to WAV with ffmpeg, since MFA can't read `.m4a` and the Praat bundled with new-fave can't read either. Maximum file size: 1 GB.
+Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`, `.aif`. `.mp3`, `.m4a`, and `.ogg` uploads are converted to WAV with ffmpeg, since MFA can't read `.m4a`, the Praat bundled with new-fave can't read `.m4a` or `.ogg`, and it reads `.mp3` about 35 ms late. Stereo files are mixed to mono for MFA, which otherwise aligns only the left channel; Whisper and the formant measurement already hear both channels mixed. Maximum file size: 1 GB.
 
 **Command-line use.** You can also run all three steps on one file without the web interface:
 

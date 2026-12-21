@@ -392,10 +392,6 @@ Tested end-to-end against real audio (`data/sample_audio/1min/PhonicID002-Gavin_
 
 Instead of imposing a tier order, let the user pick. This would be an "advanced option" for MFA.
 
-## Stereo?
-
-Check to make sure that stereo audio files can indeed be processed. (Per Jen)
-
   ## UXUI
 
   Check with the UX/UI folks in ODH to see if they can offer advice on this.
