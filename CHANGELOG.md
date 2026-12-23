@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+
+## [0.20.0] - 2026-12-23
 ### Added
 - The browser tab's title now shows how your job is doing: its place in line, the step it's on (transcribing, aligning, extracting formants), and whether it finished or failed. With several jobs, it shows how many are running, queued, done, and failed.
 - When a job fails, "Download partial results" now includes `error.txt`: which step failed, the same explanation shown on screen, which steps finished first and how long they took, and what to do next. The technical details still stay on the server.
