@@ -32,19 +32,22 @@ USAGE_HALF_LIFE = 12 * 3600      # seconds for a submitter's usage to halve
 STARVATION_LIMIT = 24 * 3600     # max time a submitter goes without a turn
 ORDER_CACHE_SECONDS = 30         # predicted order is time-dependent; refresh this often
 
-# Estimated processing time, in seconds, on the production server (2 CPU
-# cores, no GPU). Each step is a fixed startup cost plus a cost per second of
-# audio, fitted to data/from_server/summary.jsonl (559 jobs through
-# 2026-10-02). The scheduler orders jobs by these estimates and the admin
-# page shows them, so refit them when the server or the tools change.
+# Estimated processing time, in seconds, on the production server (6 CPU
+# cores, 16 GB, no GPU, pipelined queues). Each step is a fixed startup cost
+# plus a cost per second of audio, fitted to the successful jobs in
+# data/from_server/summary.jsonl with pipeline=True (493 jobs, 2026-12-03 to
+# 12-16). On those jobs the actual time was a median 0.9–1.06× the estimate,
+# with most between 0.6× and 1.6×. The scheduler orders jobs by these
+# estimates, users see them as "about N minutes", and the admin page shows
+# them, so refit them when the server or the tools change.
 WHISPER_TIME = {        # model: (fixed seconds, seconds per audio second)
-    "small":  (0,   0.81),   # n=15, but only 2–3 minute files so far
-    "turbo":  (270, 2.66),   # n=64, files up to 45 minutes
-    "medium": (150, 2.0),    # no data yet — a guess between small and turbo
-    "large":  (400, 6.0),    # no usable data — a guess; needs more RAM than the server has free
+    "small":  (5,  0.33),    # n=404, files up to 20 minutes
+    "turbo":  (20, 0.95),    # n=22, files up to 12 minutes
+    "medium": (20, 0.65),    # n=15, but only two files over a minute (both ~1 hour)
+    "large":  (10, 1.4),     # n=15, files up to 8 minutes
 }
-ALIGNMENT_TIME = (80, 0.018)     # MFA: mostly startup cost (n=297)
-FORMANTS_TIME = (1, 0.26)        # new-fave (n=258); FAVE-extract has no data, assumed similar
+ALIGNMENT_TIME = (75, 0.025)     # MFA: mostly startup cost (n=441)
+FORMANTS_TIME = (0, 0.25)        # new-fave (n=293); FAVE-extract has no data, assumed similar
 STEP_STARTUP_SECONDS = 5         # each heavy step starts a fresh process (web/killable.py)
 DEFAULT_AUDIO_SECONDS = 1800     # used when the audio duration can't be read
 
@@ -240,18 +243,70 @@ class FairScheduler:
             cache = self._order_cache
             if cache and cache[0] == self._version and now - cache[1] < ORDER_CACHE_SECONDS:
                 return list(cache[2])
-            pending = list(self._pending.values())
-            usage = dict(self._usage)
-            last_turn = dict(self._last_turn)
-            order: list[str] = []
-            while pending:
-                job = _choose(pending, usage, last_turn, now)
-                pending.remove(job)
-                order.append(job.job_id)
-                usage[job.submitter] = (_decayed_usage(usage.get(job.submitter), now) + job.cost, now)
-                last_turn[job.submitter] = now
+            order = self._simulate_order(list(self._pending.values()), now)
             self._order_cache = (self._version, now, order)
             return list(order)
+
+    def _simulate_order(self, pending: list[QueuedJob], now: float) -> list[str]:
+        """Start order of `pending` from the current usage state. Call with the lock held."""
+        usage = dict(self._usage)
+        last_turn = dict(self._last_turn)
+        order: list[str] = []
+        while pending:
+            job = _choose(pending, usage, last_turn, now)
+            pending.remove(job)
+            order.append(job.job_id)
+            usage[job.submitter] = (_decayed_usage(usage.get(job.submitter), now) + job.cost, now)
+            last_turn[job.submitter] = now
+        return order
+
+    # ── Time estimates (shown to users) ───────────────────────────────────
+
+    def _running_seconds_left(self, now: float) -> float:
+        """Estimated time until the running job(s) finish. Call with the lock held.
+
+        A job past its estimate counts as about to finish (0), not as late.
+        """
+        return sum(max(0.0, j.cost - (now - (j.started_at or now))) for j in self._running.values())
+
+    def seconds_until_done(self, job_id: str, now: Optional[float] = None) -> Optional[float]:
+        """Estimated seconds until this queue's share of a job is finished.
+
+        For a waiting job: the running job's time left, the jobs predicted to
+        start before it, and its own cost (one worker per queue, so they add
+        up). For a running job: its cost minus the time it has run so far.
+        None if the job isn't in this queue.
+        """
+        now = time.time() if now is None else now
+        order = self.predicted_order(now)
+        with self._lock:
+            running = self._running.get(job_id)
+            if running is not None:
+                return max(0.0, running.cost - (now - (running.started_at or now)))
+            if job_id not in self._pending:
+                return None
+            if job_id not in order:  # added since the order was computed
+                order = self._simulate_order(list(self._pending.values()), now)
+            ahead = order[:order.index(job_id)]
+            return (self._running_seconds_left(now)
+                    + sum(self._pending[j].cost for j in ahead if j in self._pending)
+                    + self._pending[job_id].cost)
+
+    def wait_for_new_job(self, job: QueuedJob, now: Optional[float] = None) -> float:
+        """Estimated seconds before a job submitted now would start.
+
+        Runs the same fair-share prediction with the hypothetical job added,
+        so a newcomer with a short file is placed where it really would go,
+        not at the back of the line. Nothing is added to the queue.
+        """
+        now = time.time() if now is None else now
+        job.enqueued_at = now
+        with self._lock:
+            pending = list(self._pending.values())
+            order = self._simulate_order(pending + [job], now)
+            ahead = order[:order.index(job.job_id)]
+            return (self._running_seconds_left(now)
+                    + sum(self._pending[j].cost for j in ahead))
 
     def snapshot(self, now: Optional[float] = None) -> dict:
         """Running jobs plus waiting jobs in predicted order (for the admin page)."""

@@ -14,8 +14,9 @@ This creates 30-minute chunks. Adjust `-segment_time` as needed (value is in sec
 ### Processing is taking a very long time.
 
 Transcription is the slowest step. On the VoxHumana server, the default **Small** model takes
-about 50 minutes for a 60-minute interview, and **Turbo** takes about 3 hours. Your job may also
-wait in the queue behind other people's. If you don't need a transcript, uploading your own
+about 20 minutes to transcribe a 60-minute interview, and **Turbo** takes about an hour; aligning
+and measuring vowels add roughly 20 minutes more. The page shows an estimate before you submit
+and the time left while your job runs. Your job may also wait in the queue behind other people's. If you don't need a transcript, uploading your own
 TextGrid skips Whisper entirely. You can also run VoxHumana locally on a GPU-equipped machine,
 where Whisper is much faster.
 
@@ -69,7 +70,8 @@ Your ZIP download includes:
 
 - **transcript.json** — Whisper's transcript: text, word-level timestamps, and segment confidence scores.
 - **\*.TextGrid** — Praat TextGrid with word and phone tiers from MFA forced alignment.
-- **newfave_output/** — new-fave's CSV of vowel formant measurements (F1–F4 in Hz, normalized values, duration, timestamp, word, and phone label).
+- **newfave_output/** — new-fave's CSV files of vowel formant measurements: one row per vowel in `*_points.csv` (F1–F3 in Hz, duration, time, word, and vowel label), and the formants over the whole vowel in `*_tracks.csv`.
+- **error.txt** — only if the job failed, in the "Download partial results" ZIP: which step failed, what went wrong, and which steps finished first.
 
 See the User Guide for a fuller description of the CSV columns.
 

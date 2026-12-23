@@ -20,16 +20,29 @@ releases.
 Maps each word to a sequence of phonemes. The dictionary must match the acoustic model — leave
 this on the default unless you have a custom dictionary for your specific data.
 
-### Fine tune? (Advanced)
+### MFA version (Advanced)
 
-Toggles MFA's `--fine_tune` flag. When checked, MFA runs an extra refinement pass after the
-initial alignment — the aligner re-estimates its parameters against the corpus and re-aligns,
-which typically produces tighter phone boundaries.
+Leave this on the default unless you need to match earlier results. The menu lists every version
+of MFA installed on the server:
 
-The trade-off is straightforwardly accuracy vs. speed: fine-tuning adds processing time
-(roughly 50–100% longer for a typical interview) in exchange for better precision at phone
-boundaries. Leave it unchecked for a first pass; enable it when you need the tightest
-possible alignment, such as for detailed acoustic measurements of short segments.
+- **3.4.5 (default)** aligns each recording twice, and the second pass adapts to the speaker's
+  voice.
+- **3.3.9** is what the VoxHumana website used through version 0.19.0. A bug in it
+  ([issue 974](https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues/974)) skips
+  that second pass, so some boundaries differ. Choose it if you want to add recordings to a set you
+  processed earlier and need them all aligned the same way.
+
+The processing log in your download says which version was used. (A few older ones say "unknown";
+the website was using 3.3.9 then.) If you mix versions in one study, mention it in your methods, or
+rerun the earlier recordings.
+
+### Fine tune (Advanced)
+
+Toggles MFA's `--fine_tune` flag, an extra pass that shifts each boundary by a few milliseconds
+after the main alignment. **It's grayed out for versions of MFA where it does nothing**, which
+is every version since 3.3.5, because of
+[a bug in MFA](https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues/978). If you
+checked it on the VoxHumana website before, your results are the same as if you hadn't.
 
 ### Note on accuracy
 

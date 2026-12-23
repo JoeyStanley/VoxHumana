@@ -13,8 +13,8 @@ next to "Audio file" for tips on large files and supported formats.
 ### Step 2: Configure transcription
 
 Leave **Language** on Auto-detect for most recordings. Choose a **Whisper model**: Small is
-the default because it is the fastest on the VoxHumana server. Turbo is more accurate but about
-3× slower. See the **?** button for a full speed–accuracy comparison.
+the default because it is the fastest on the VoxHumana server. Turbo is more accurate but
+slower. See the **?** button for a full speed–accuracy comparison.
 
 ### Step 3: Configure alignment
 
@@ -28,9 +28,12 @@ of what forced alignment does and when you might need different settings.
 
 ### Submit and wait
 
-Click **Submit** and keep the tab open. Processing time scales with recording length: a
-60-minute interview takes roughly 60 minutes on a CPU-only server. The page updates
-automatically when results are ready.
+Click **Submit** and keep the tab open. Once you pick a file, the page estimates how long it
+will wait in the queue and how long it will take to process, based on its length, the Whisper
+model, and which steps are on. While it runs, the page (and the browser tab's title) shows about
+how much time is left. A 60-minute interview takes roughly 40 minutes with the default Small
+model. The estimates are rough: a job can finish in a little over half the estimated time, or
+take half again as long. The page updates automatically when results are ready.
 
 ### Output files
 
@@ -38,18 +41,19 @@ Your download is a ZIP file containing:
 
 - **transcript.json** — Whisper output: full text plus word-level timestamps and segment confidence scores.
 - **\*.TextGrid** — MFA-aligned Praat TextGrid with a word tier and a phone tier. Open in [Praat](https://www.praat.org) alongside your audio to inspect the alignment.
-- **newfave_output/** — new-fave results directory. The main file is a CSV with one row per vowel token. Key columns: `word`, `phone`, `F1`–`F4` (Hz), normalized values, `duration` (seconds), and `time` (midpoint timestamp).
+- **newfave_output/** — new-fave's results. The main file is `*_points.csv`, with one row per vowel token. Key columns: `label` (vowel class), `word`, `F1`–`F3` (Hz), `dur` (seconds), `time` (when in the recording it was measured), and `prop_time` (how far through the vowel). `*_tracks.csv` has the formants over the whole vowel. The formant step's Help describes the other files and how to choose which ones you get.
+- **error.txt** — only if the job failed, in the "Download partial results" ZIP: which step failed, what went wrong, and which steps finished first.
 
 ### Analyzing your results
 
-The formants CSV imports directly into R or Python:
+The points file imports directly into R or Python. Its name starts with your recording's name:
 
 ```r
-vowels <- read_csv("newfave_output/results.csv")   # R / tidyverse
+vowels <- read_csv("newfave_output/interview_points.csv")   # R / tidyverse
 ```
 
 ```python
-vowels = pd.read_csv("newfave_output/results.csv")  # Python / pandas
+vowels = pd.read_csv("newfave_output/interview_points.csv")  # Python / pandas
 ```
 
 For vowel plotting in R, [ggplot2](https://cran.r-project.org/package=ggplot2) is recommended.
@@ -69,9 +73,11 @@ Or use Audacity: File → Export → Export Multiple, splitting by time interval
 
 ### If processing is taking too long
 
-Whisper is the bottleneck: without a GPU it runs at roughly 1× real-time. Options:
+Whisper is the slowest step. On the VoxHumana server, the default **Small** model
+transcribes in about a third of the recording's length, **Turbo** in about its full length,
+and **Large** in about 1.4 times its length. Options:
 
-- Switch to the **Small** or **Medium** Whisper model (significantly faster, slightly less accurate on dialectal speech)
+- Use the **Small** (default) or **Medium** Whisper model instead of Turbo or Large (much faster, slightly less accurate on dialectal speech)
 - Split into shorter segments and process them in parallel on separate machines
 - Run VoxHumana locally on a machine with a GPU — see the [README](https://github.com/JoeyStanley/VoxHumana) for setup instructions
 

@@ -13,6 +13,7 @@ import subprocess
 import random
 import secrets
 import tempfile
+import textwrap
 import tomllib
 import zipfile
 import traceback
@@ -40,10 +41,19 @@ from pipeline.convert_whisper_to_textgrid import convert_whisper_to_textgrid
 from pipeline.generate_transcript import generate_transcript
 from pipeline.align_with_mfa import align_with_mfa, merge_or_validate_pronunciations
 from pipeline.extract_with_newfave import (
-    extract_with_newfave, fasttrack_min_duration, LANGUAGE_DEFAULTS, PRELIQUID_RECODE_RULES,
+    LABOV_RECODE_RULES, PHILA_RECODE_RULES, PRELIQUID_RECODE_RULES, extract_with_newfave,
+    newfave_options,
+)
+from pipeline.newfave_settings import (
+    MAX_REFERENCE_BYTES, MAX_REFERENCE_FILES, MAX_RULES_BYTES, NUMBERS, OUTPUT_FILES,
+    check_point_rules, check_recode_rules, fasttrack_overrides, fixed_point_rules,
+    parse_numbers, parse_outputs, save_reference_files, write_rules,
 )
 from pipeline.extract_with_fave import extract_with_fave, get_fave_version
 from pipeline.combine_textgrids import combine_textgrids
+from pipeline.audio import (
+    CONVERT_TO_WAV_EXTENSIONS, OUT_OF_PHASE_MESSAGE, channel_count, channels_cancel_out,
+)
 from pipeline.errors import UserFacingError
 from pipeline.tier_selection import (
     list_tier_names,
@@ -53,7 +63,7 @@ from pipeline.tier_selection import (
     extract_utterance_tier,
     normalize_textgrid_encoding,
 )
-from web.scheduler import FairScheduler, QueuedJob, estimate_stage_times
+from web.scheduler import FairScheduler, QueuedJob, WHISPER_TIME, estimate_stage_times
 from web.killable import StepProcess, StepKilled
 from web.class_codes import ClassCodeStore, code_status
 from pipeline.languages import (
@@ -62,6 +72,10 @@ from pipeline.languages import (
     NEWFAVE_LANGUAGE_PRESETS,
     SUPPORTED_MFA_ACOUSTIC_MODELS,
     SUPPORTED_MFA_DICTIONARIES,
+)
+from pipeline.mfa_versions import (
+    FINE_TUNE_BUG_URL, conda_env_for, default_mfa_version, describe_versions, fine_tune_works,
+    guess_works, installed_mfa_versions, mfa_version_in_env, rounds_times, version_notes,
 )
 
 # Strip any trailing slash so ROOT_PATH + "/api/..." is always well-formed.
@@ -311,7 +325,7 @@ def _sanitize_stem(filename: str) -> str:
 def _cleanup_intermediates(job_dir: Path, audio_path: Path) -> None:
     """Delete large files that are no longer needed once the pipeline finishes."""
     audio_path.unlink(missing_ok=True)
-    for dirname in ("mfa_corpus", "mfa_temp", "mfa_oov"):
+    for dirname in ("mfa_corpus", "mfa_temp", "mfa_oov", "newfave_reference"):
         d = job_dir / dirname
         if d.exists():
             shutil.rmtree(d)
@@ -348,15 +362,28 @@ def _is_decodable_audio(path: Path) -> bool:
     return proc.returncode == 0
 
 
-# Accepted upload formats that a later step can't read, converted to WAV on
-# upload so every step gets the same file. MFA finds audio by extension and
-# silently skips .m4a files, then fails with "There were no files found for
-# this corpus"; the Praat 6.1 inside parselmouth, which new-fave reads
-# audio with, can't open .m4a or .ogg ("Not an audio file"), and no Praat
-# reads .m4a. Whisper reads all of them through ffmpeg.
+# Accepted upload formats that a later step can't read correctly, converted
+# to WAV on upload so every step gets the same file. MFA finds audio by
+# extension and silently skips .m4a files, then fails with "There were no
+# files found for this corpus"; the Praat 6.1 inside parselmouth, which
+# new-fave reads audio with, can't open .m4a or .ogg ("Not an audio file"),
+# and no Praat reads .m4a. Praat does open .mp3, but ignores the encoder
+# delay recorded in the file, so its audio starts ~35 ms later than what
+# Whisper and MFA (ffmpeg, libsndfile) decode: every vowel would be measured
+# 35 ms away from where MFA put it (measured 2026-12-21; F2 was off by a
+# median 236 Hz on a test file). Whisper reads all of them through ffmpeg.
 # (.aif isn't here: it's the same format as .aiff, which every step reads,
 # so it's only renamed - MFA doesn't recognize the shorter extension.)
-_CONVERT_TO_WAV_EXTENSIONS = {".m4a", ".ogg"}
+_CONVERT_TO_WAV_EXTENSIONS = CONVERT_TO_WAV_EXTENSIONS  # {".m4a", ".ogg", ".mp3"}
+
+# Why each converted format had to be converted, for the processing log.
+_CONVERSION_REASONS = {
+    ".m4a": "MFA skips .m4a files, and the Praat that new-fave uses can't open them",
+    ".ogg": "the Praat that new-fave uses can't open .ogg files",
+    ".mp3": ("the Praat that new-fave uses reads .mp3 files about 35 ms late (it "
+             "ignores the encoder delay stored in the file), which would put every "
+             "vowel measurement 35 ms away from where MFA aligned it"),
+}
 
 
 def _convert_to_wav(src: Path, dest: Path) -> bool:
@@ -396,6 +423,68 @@ def _user_error_message(exc: Exception, current_step: str | None) -> str:
         what = what[:1].lower() + what[1:]
         return f"Something went wrong while {what}. The details were logged on the server."
     return "Something went wrong while processing this job. The details were logged on the server."
+
+
+def _step_label(step: str) -> str:
+    """'Step 3 – Aligning with MFA' -> 'Aligning with MFA'."""
+    return step.split(" – ", 1)[-1]
+
+
+def _write_user_error_note(job_id: str, job: dict, message: str, user_fixable: bool,
+                           failed_step: str | None, step_times: list) -> None:
+    """Write error.txt, the user's own record of why their job failed.
+
+    It goes into "Download partial results" so the explanation travels with
+    whatever the finished steps produced. It holds only what the user already
+    saw on screen (the message from _user_error_message) plus which steps
+    finished; the traceback stays in error.log, which the download leaves out.
+    """
+    BAR = "=" * 72
+    bar = "-" * 40
+    created = datetime.fromisoformat(job["created_at"])
+    files = ", ".join(job.get("uploaded_files") or []) or "(unknown)"
+
+    out = [
+        BAR,
+        "VoxHumana: this job did not finish",
+        BAR,
+        "",
+        f"Job ID:    {job_id}",
+        f"VoxHumana: v{APP_VERSION}",
+        f"Files:     {files}",
+        f"Submitted: {created.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"Failed:    {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        "",
+        "What went wrong",
+        bar,
+        f"Step that failed: {_step_label(failed_step) if failed_step else 'before processing started'}",
+        "",
+        message,
+        "",
+        "Steps that finished first",
+        bar,
+    ]
+    def took(secs: float) -> str:
+        if secs < 1:
+            return "under 1 second"
+        m, s = divmod(round(secs), 60)
+        return f"{m} min {s} s" if m else f"{s} s"
+
+    if step_times:
+        out += [f"  - {_step_label(step)} ({took(secs)})" for step, secs in step_times]
+        out += ["", "This download contains what those steps produced. Your audio is not included."]
+    else:
+        out += ["  None. Nothing finished before the failure, so this download may contain",
+                "  little besides this note."]
+    out += ["", "What to do next", bar]
+    if user_fixable:
+        out += ["The message above describes a problem with the uploaded files or the",
+                "settings. Fix it and submit the job again."]
+    else:
+        out += ["Submitting the job again sometimes works. If it keeps failing, email",
+                "voxhumana.ling@gmail.com with the Job ID above. The technical details of",
+                "this error were saved on the VoxHumana server under that Job ID."]
+    (JOBS_DIR / job_id / "error.txt").write_text("\n".join(out) + "\n")
 
 
 def _looks_like_pronunciation_dict(text: str) -> bool:
@@ -455,20 +544,10 @@ def _cleanup_orphaned_audio() -> None:
                 break
 
 
-def _get_mfa_version(conda_env: str) -> str:
-    """Return the MFA version string from the conda env, or 'unknown'."""
-    try:
-        proc = subprocess.run(
-            ["conda", "run", "-n", conda_env, "mfa", "version"],
-            capture_output=True, text=True, timeout=15,
-        )
-        out = (proc.stdout + proc.stderr).strip()
-        match = re.search(r'\d+\.\d+[\.\d]*', out)
-        if match:
-            return match.group(0)
-    except Exception:
-        pass
-    return "unknown"
+def _mfa_version_used(config: dict) -> str:
+    """The version of MFA a job was set to use, or 'unknown'."""
+    m_cfg = config.get("mfa", {}) or {}
+    return m_cfg.get("version") or mfa_version_in_env(m_cfg.get("conda_env") or conda_env_for())
 
 
 def _write_processing_log(
@@ -500,8 +579,7 @@ def _write_processing_log(
     except Exception:
         newfave_ver = "unknown"
     fave_ver = get_fave_version(config.get("fave_extract"))
-    conda_env = config.get("mfa", {}).get("conda_env", "aligner")
-    mfa_ver = _get_mfa_version(conda_env)
+    mfa_ver = _mfa_version_used(config)
 
     # Output file list (excludes audio, working dirs, and the log itself)
     output_files = sorted(
@@ -511,6 +589,7 @@ def _write_processing_log(
         and "mfa_corpus" not in f.parts
         and "mfa_temp" not in f.parts
         and "mfa_oov" not in f.parts
+        and "newfave_reference" not in f.parts
         and f.name != audio_filename
         and f.name != "processing_log.txt"
     )
@@ -571,14 +650,29 @@ def _write_processing_log(
     converted_from = jobs.get(job_id, {}).get("audio_converted_from")
     if converted_from:
         original = f"{stem}{converted_from}"
+        reason = _CONVERSION_REASONS.get(converted_from, "not every tool can read that format")
         ln("")
-        ln(f"  You uploaded a {converted_from} file. Not every tool in the pipeline can")
-        ln("  read that format (MFA skips .m4a files, and the Praat that new-fave")
-        ln("  uses can't open .m4a or .ogg), so VoxHumana converted it to WAV on")
-        ln("  upload, keeping its sample rate and channels. Every step below used")
-        ln("  the WAV file. To make the same file yourself:")
+        for text_line in textwrap.wrap(
+            f"You uploaded a {converted_from} file. VoxHumana converted it to WAV on "
+            f"upload, because {reason}. The WAV keeps the original sample rate and "
+            "channels. Every step below used the WAV file. To make the same file yourself:",
+            width=72,
+        ):
+            ln(f"  {text_line}")
         ln("")
         ln(f"    ffmpeg -i {original} -c:a pcm_s16le {audio_filename}")
+    channels = jobs.get(job_id, {}).get("audio_channels")
+    if channels and channels > 1:
+        ln("")
+        for text_line in textwrap.wrap(
+            f"This recording has {channels} channels. Whisper and the formant "
+            "measurement hear them mixed together into one. MFA would align only the "
+            "first (left) channel, so VoxHumana gave it the same mono mix instead. "
+            "If each speaker is on their own channel, everyone on "
+            "either channel is transcribed, aligned, and measured.",
+            width=72,
+        ):
+            ln(f"  {text_line}")
     ln("")
     ln(bar)
     ln("OUTPUT FILES")
@@ -685,8 +779,18 @@ def _write_processing_log(
         ln("Any words in the transcript not found in the pronunciation dictionary are")
         ln("listed in oovs_found.txt (included in your download if any were found).")
         ln("")
+        for note in version_notes(mfa_ver):
+            for line in textwrap.wrap(f"Note about MFA {mfa_ver}: {note}", 72):
+                ln(line)
+            ln("")
+        if rounds_times(mfa_ver):
+            ln("Times in the TextGrid are rounded to the nearest millisecond, because this")
+            ln("version of MFA writes times like 8.809999 for 8.81.")
+            ln("")
         if oov_mode == "guess":
-            if g2p_model:
+            if g2p_model and not guess_works(mfa_ver):
+                ln("Out-of-vocabulary words: set to let MFA guess, but see the note above.")
+            elif g2p_model:
                 ln(f"Out-of-vocabulary words: MFA's G2P model ('{g2p_model}') automatically")
                 ln("generated pronunciations for these. Poor guesses can degrade alignment")
                 ln("quality around those words.")
@@ -723,16 +827,32 @@ def _write_processing_log(
                 ln("Word, and Utterance tiers all in one file.")
         ln("")
         ln("Parameters:")
+        ln(f"  - MFA version:      {mfa_ver}{dflt(mfa_ver, default_mfa_version())}")
         ln(f"  - acoustic_model:   {acoustic_model}{dflt(acoustic_model, 'english_us_arpa')}")
         ln(f"  - dictionary:       {dictionary}{dflt(dictionary, 'english_us_arpa')}")
-        ln(f"  - fine_tune:        {fine_tune}{dflt(fine_tune, False)}")
+        if m_cfg.get("fine_tune_ignored"):
+            ln(f"  - fine_tune:        False  (you asked for it, but a bug in MFA {mfa_ver} makes")
+            ln(f"                      it do nothing: {FINE_TUNE_BUG_URL})")
+        else:
+            ln(f"  - fine_tune:        {fine_tune}{dflt(fine_tune, False)}")
         ln(f"  - num_jobs:         {num_jobs}{dflt(num_jobs, 1)}")
         ln(f"  - output_format:    {output_format}{dflt(output_format, 'long_textgrid')}")
         ln("")
         ln("To replicate what VoxHumana did offline in the command line:")
         ln("")
+        if mfa_ver != "unknown":
+            ln(f"    # 0. Install the same version of MFA, if you don't have it:")
+            ln(f"    conda create -n aligner-{mfa_ver} -c conda-forge montreal-forced-aligner={mfa_ver}")
+            ln(f"    conda activate aligner-{mfa_ver}")
+            ln(f"    mfa model download acoustic {acoustic_model}")
+            ln(f"    mfa model download dictionary {dictionary}")
+            if oov_mode == "guess" and g2p_model:
+                ln(f"    mfa model download g2p {g2p_model}")
         ln(f"    # 1. Create corpus_dir/ containing:")
-        ln(f"    #      {audio_filename}")
+        if (jobs.get(job_id, {}).get("audio_channels") or 1) > 1:
+            ln(f"    #      {stem}.wav        (mono mix: ffmpeg -i {audio_filename} -ac 1 -c:a pcm_s16le corpus_dir/{stem}.wav)")
+        else:
+            ln(f"    #      {audio_filename}")
         ln(f"    #      {stem}.TextGrid   (utterance TextGrid from whisper_output/)")
         ln(f"    # 2. Run:")
         if oov_mode == "guess":
@@ -743,7 +863,8 @@ def _write_processing_log(
             if fine_tune:
                 ln(f"             --fine_tune \\")
             if g2p_model:
-                ln(f"             --g2p_model_path {g2p_model} \\")
+                # A path works in every version; 3.3.5 and earlier don't accept a name.
+                ln(f"             --g2p_model_path ~/Documents/MFA/pretrained_models/g2p/{g2p_model}.zip \\")
             ln(f"             --output_format {output_format}")
         else:
             ln(f"    # A custom dictionary was used for this job (see above) — the merged/")
@@ -819,40 +940,22 @@ def _write_processing_log(
         ln(f"        mfa_output/{stem}.TextGrid \\")
         ln(f"        {stem}")
     elif ran_formants:
-        nf_language = nf_cfg.get("language", "en")
-        lang_defaults = LANGUAGE_DEFAULTS.get(nf_language, LANGUAGE_DEFAULTS["en"])
-
-        # Mirrors the gating in pipeline.extract_with_newfave: only meaningful
-        # for English (CMU ARPABET stress-digit labels), silently ignored
-        # otherwise.
-        combine_preliquid = bool(nf_cfg.get("combine_preliquid", False)) and nf_language == "en"
+        # The same function the formant step used to build its new-fave call.
+        nf = newfave_options(nf_cfg)
+        nf_language = nf["language"]
+        combine_preliquid = nf["combine_preliquid"]
         include_intervocalic = nf_cfg.get("include_intervocalic", True)
-        recode_rules_default = PRELIQUID_RECODE_RULES if combine_preliquid else lang_defaults["recode_rules"]
+        reference = nf_cfg.get("reference")
+        ft_overrides = fasttrack_overrides(nf_cfg)
+        outputs = nf["outputs"] or list(OUTPUT_FILES)
 
-        speakers = nf_cfg.get("speakers", "all")
-        recode_rules = nf_cfg.get("recode_rules", recode_rules_default)
-        labelset_parser = nf_cfg.get("labelset_parser", lang_defaults["labelset_parser"])
-        point_heuristic = nf_cfg.get("point_heuristic", lang_defaults["point_heuristic"])
-        formant_ceiling = nf_cfg.get("formant_ceiling")
-        num_formants = nf_cfg.get("num_formants")
-        min_vowel_duration_ms = nf_cfg.get("min_vowel_duration_ms")
-        include_overlaps = nf_cfg.get("include_overlaps", True)
-
-        has_ft_override = (
-            formant_ceiling is not None or num_formants is not None or min_vowel_duration_ms is not None
-        )
-        ft_display = (
-            "custom YAML (see formant_ceiling / num_formants / min_vowel_duration below)"
-            if has_ft_override else "default"
-        )
-        fc_str = str(formant_ceiling) if formant_ceiling is not None else "(not set — new-fave default applies)"
-        nf_str = str(num_formants) if num_formants is not None else "(not set — new-fave default applies)"
-        if min_vowel_duration_ms is not None:
-            md_str = (f"{min_vowel_duration_ms} ms — vowels at least this long were measured "
-                      f"(FastTrack min_duration: {fasttrack_min_duration(min_vowel_duration_ms)})")
-        else:
-            md_str = "(not set — new-fave default applies: vowels longer than 50 ms)"
-        ph_display = point_heuristic if point_heuristic is not None else "default (1/3 point)"
+        def shown_path(value):
+            """A rules file as the user can find it: in the download, or in
+            VoxHumana's repository. Never the server's own path."""
+            for root in (job_dir, BASE_DIR):
+                if value and Path(value).is_relative_to(root):
+                    return Path(value).relative_to(root).as_posix()
+            return value
 
         ln(f"STEP 3 — VOWEL FORMANT EXTRACTION: new-fave  v{newfave_ver}")
         ln(BAR)
@@ -865,7 +968,7 @@ def _write_processing_log(
             ln("e.g. \"UH1\"+\"L\" -> \"UHL1\" (the stress marker moves to the end). The original phone")
             ln("tier is left untouched, so both are in *_preliquid.TextGrid side by side. new-fave")
             ln("extracted formants from the new combined tier, not the original phone tier. recode_rules")
-            ln("was set to a variant of cmu2labov (see pipeline/resources/en_preliquid_recode.yml) that")
+            ln("was set to a variant of the default (see pipeline/resources/en_preliquid_recode.yml) that")
             ln("gives every combined vowel+liquid label its own new Labov-style code, e.g. \"UHL1\" -> \"uL\",")
             ln("\"AOR1\" -> \"owR\" (the capitalized liquid letter marks that the liquid is included in the")
             ln("measured span -- deliberately distinct from cmu2labov's own lowercase \"owr\", which means a")
@@ -877,92 +980,175 @@ def _write_processing_log(
         ln("formant trajectories across each vowel using FastTrack, and applies a")
         ln("point-measurement heuristic to pick a single representative F1/F2")
         if nf_language == "en":
-            ln("value per token. Phonetic labels are recoded from CMU ARPABET to Labov")
-            if combine_preliquid:
-                ln("vowel-class notation. Six output files are written:")
-            else:
-                ln("vowel-class notation. Five output files are written:")
+            ln("value per token. Vowels are identified by their CMU ARPABET labels.")
         else:
             ln("value per token. Vowels are identified with a labelset parser matching")
-            ln(f"the '{nf_language}' phone set. Five output files are written:")
+            ln(f"the '{nf_language}' phone set.")
         ln("")
-        ln("  *_points.csv       — one row per vowel token (single-point measurement)")
-        ln("  *_tracks.csv       — formant trajectories (multiple time points per token)")
-        ln("  *_param.csv        — DCT coefficients of the formant tracks (Hz scale)")
-        ln("  *_logparam.csv     — DCT coefficients of the formant tracks (log Hz scale)")
-        ln("  *_recoded.TextGrid — Praat TextGrid with recoded labels applied (see recode_rules)")
+        ln("Output files:")
+        ln("")
+        descriptions = {
+            "points":    "one row per vowel token (single-point measurement)",
+            "tracks":    "formant trajectories (multiple time points per token)",
+            "param":     "DCT coefficients of the formant tracks (Hz scale)",
+            "log_param": "DCT coefficients of the formant tracks (log Hz scale)",
+            "textgrid":  "Praat TextGrid with recoded labels applied (see recode_rules)",
+        }
+        for name in outputs:
+            ln(f"  {OUTPUT_FILES[name]:<18} — {descriptions[name]}")
         if combine_preliquid:
             ln("  *_preliquid.TextGrid — copy of the aligned TextGrid with the \"phones - combined -")
             ln("                       liquids\" tier added, as fed into new-fave (see above)")
-        if has_ft_override:
+        if ft_overrides:
             ln("  ft_config.yml      — FastTrack parameter overrides used for this run;")
             ln("                       only needed if you want to rerun the extraction offline")
         ln("")
         ln("Parameters:")
-        ln(f"  - language:           {nf_language}{dflt(nf_language, 'en')}")
-        ln(f"  - speakers:           {speakers}{dflt(speakers, 'all')}")
-        ln(f"  - recode_rules:       {recode_rules}{dflt(recode_rules, lang_defaults['recode_rules'])}")
-        ln(f"  - labelset_parser:    {labelset_parser}{dflt(labelset_parser, lang_defaults['labelset_parser'])}")
-        ln(f"  - point_heuristic:    {ph_display}{dflt(point_heuristic, lang_defaults['point_heuristic'])}")
-        ln(f"  - ft_config:          {ft_display}{dflt(ft_display, 'default')}")
-        ln(f"  - formant_ceiling:    {fc_str}")
-        ln(f"  - num_formants:       {nf_str}")
-        ln(f"  - min_vowel_duration: {md_str}")
-        ln(f"  - include_overlaps:   {include_overlaps}{dflt(include_overlaps, True)}")
-        ln(f"  - combine_preliquid:  {combine_preliquid}{dflt(combine_preliquid, False)}")
+        recode_notes = {
+            LABOV_RECODE_RULES: "default; Labov-style vowel classes",
+            PHILA_RECODE_RULES: "Philadelphia vowel classes",
+            "norecode": "MFA's own labels, unchanged",
+        }
+
+        def setting(name, value, note=""):
+            ln(f"  - {name + ':':<22}{value}{f'  ({note})' if note else ''}")
+
+        def number(name, key):
+            info = NUMBERS[key]
+            value = nf_cfg.get(key)
+            unit = f" {info.unit}" if info.unit else ""
+            if value is not None:
+                setting(name, f"{value}{unit}")
+            elif info.default is None:
+                setting(name, "none", "default")
+            else:
+                setting(name, f"{info.default}{unit}", "default")
+
+        setting("language", nf_language)
+        setting("labelset_parser", shown_path(nf["labelset_parser"]))
+        if nf_cfg.get("recode_original_filename"):
+            recode_note = f"your file, {nf_cfg['recode_original_filename']}"
+        else:
+            recode_note = ""
+        setting("recode_rules", shown_path(nf["recode_rules"]),
+                recode_notes.get(nf["recode_rules"]) or ("" if nf["add_rules"] else recode_note))
+        if nf["recode_rules"] in (LABOV_RECODE_RULES, PRELIQUID_RECODE_RULES):
+            ln("      Words like \"father\", \"spa\", and \"calm\" are labeled ah. Previous versions of")
+            ln("      VoxHumana, through 0.19.0, labeled them o, like \"cot\".")
+        if nf["add_rules"]:
+            setting("add_rules", shown_path(nf["add_rules"]), f"{recode_note}; tried before recode_rules")
+        if nf_cfg.get("point_percent") is not None:
+            point_note = f"every vowel measured {nf_cfg['point_percent']}% of the way through"
+        elif nf_cfg.get("point_original_filename"):
+            point_note = f"your file, {nf_cfg['point_original_filename']}"
+        elif nf["point_heuristic"] == "fave":
+            point_note = "default; 1/3 of the way through, except for some vowel classes"
+        else:
+            point_note = "default"
+        setting("point_heuristic", shown_path(nf["point_heuristic"]) or "1/3 of the way through", point_note)
+        setting("optimization", "skipped" if nf["no_optimize"] else "on", "" if nf["no_optimize"] else "default")
+        if nf["vowel_place_config"]:
+            setting("vowel_place", "on", "default; previous versions of VoxHumana, through 0.19.0, had this off")
+        else:
+            setting("vowel_place", "off", "part of the optimization that was skipped" if nf["no_optimize"] else "")
+        number("f1_cutoff", "f1_cutoff")
+        number("f2_cutoff", "f2_cutoff")
+        if reference:
+            names = ", ".join(reference["files"][:5])
+            more = f", and {len(reference['files']) - 5} more" if len(reference["files"]) > 5 else ""
+            setting("reference_values", f"{names}{more}")
+            ln(f"      Vowel classes covered: {' '.join(reference['labels'][:60])}")
+        else:
+            setting("reference_values", "none", "default")
+        number("lowest_ceiling", "lowest_ceiling")
+        number("formant_ceiling", "formant_ceiling")
+        number("ceiling_steps", "ceiling_steps")
+        number("num_formants", "num_formants")
+        number("smoothing_order", "smoothing_order")
+        number("time_step", "time_step_ms")
+        number("window_length", "window_length_ms")
+        if (minimum := nf_cfg.get("min_vowel_duration_ms")) is not None:
+            setting("min_vowel_duration", f"{minimum} ms", "vowels at least this long were measured")
+        else:
+            setting("min_vowel_duration", "vowels longer than 50 ms", "default")
+        setting("combine_preliquid", combine_preliquid, "" if combine_preliquid else "default")
         if combine_preliquid:
-            ln(f"  - include_intervocalic: {include_intervocalic}{dflt(include_intervocalic, True)}")
+            setting("include_intervocalic", include_intervocalic, "default" if include_intervocalic else "")
         ln("")
         ln("To replicate what VoxHumana did offline in a Python script:")
         ln("")
+        # new-fave pairs tiers by position, (Word, Phone). Given a downloaded
+        # mfa_output TextGrid as it is (Phone, Word, Utterance), it would
+        # measure whole words without complaint, so the script rebuilds what
+        # new-fave was really given.
         if combine_preliquid:
-            ln(f"    # newfave_output/{stem}_preliquid.TextGrid in this download already has the")
-            ln("    # \"phones - combined - liquids\" tier (see pipeline/praat/combine_preliquid_sequences.praat),")
-            ln("    # alongside the original, untouched phone tier. new-fave needs exactly 2 tiers")
-            ln("    # paired positionally as (Word, Phone), so rebuild a 2-tier copy pointing at")
-            ln("    # the combined tier instead of the original phone tier:")
-            ln("    import tgt")
-            ln(f"    tg = tgt.io.read_textgrid('newfave_output/{stem}_preliquid.TextGrid')")
-            ln("    out_tg = tgt.TextGrid()")
-            ln("    out_tg.add_tier(tg.tiers[0])   # words")
-            ln("    out_tg.add_tier(tg.tiers[-1])  # phones - combined - liquids")
-            ln("    tgt.write_to_file(out_tg, 'for_extraction.TextGrid')")
-            ln("")
-        ln("    from new_fave import fave_audio_textgrid, write_data")
-        ln("")
-        if has_ft_override:
-            ln("    # ft_config.yml is included in your download and contains the FastTrack")
-            ln("    # overrides used for this run. You can use it directly instead of")
-            ln("    # recreating it, or regenerate it with the code below:")
-            ln("    import yaml")
-            ln("    ft_override = {}")
-            if formant_ceiling is not None:
-                ln(f"    ft_override['max_max_formant'] = {formant_ceiling}")
-            if num_formants is not None:
-                ln(f"    ft_override['n_formants'] = {num_formants}")
-            if min_vowel_duration_ms is not None:
-                ln("    # FastTrack keeps vowels strictly longer than min_duration; half a ms")
-                ln(f"    # below {min_vowel_duration_ms} ms keeps every vowel of exactly {min_vowel_duration_ms} ms too")
-                ln(f"    ft_override['min_duration'] = {fasttrack_min_duration(min_vowel_duration_ms)}")
-            ln("    with open('ft_config.yml', 'w') as f:")
-            ln("        yaml.dump(ft_override, f)")
-            ln("")
-            ft_repr = "'ft_config.yml'"
+            source = f"newfave_output/{stem}_preliquid.TextGrid"
+            ln("    # new-fave needs exactly two tiers, words and then phones. The _preliquid")
+            ln("    # TextGrid in this download has the tier with vowels and liquids combined (see")
+            ln("    # pipeline/praat/combine_preliquid_sequences.praat); use it as the phones:")
+            word_tier, phone_tier = "tg.tiers[0]", "tg.tiers[-1]"
+        elif ran_transcription and ran_alignment:
+            source = f"mfa_output/{stem}.TextGrid"
+            ln("    # new-fave needs exactly two tiers, words and then phones, but the TextGrid in")
+            ln("    # this download has phones, words, and utterances. Put them in that order first:")
+            word_tier, phone_tier = "tg.tiers[1]", "tg.tiers[0]"
         else:
-            ft_repr = "'default'"
-
-        textgrid_repr = "'for_extraction.TextGrid'" if combine_preliquid else f"'mfa_output/{stem}.TextGrid'"
-        ln(f"    speakers = fave_audio_textgrid(")
+            source = None
+        if source:
+            ln("    import tgt")
+            ln(f"    tg = tgt.io.read_textgrid({source!r}, include_empty_intervals=True)")
+            ln("    out_tg = tgt.TextGrid()")
+            ln(f"    out_tg.add_tier({word_tier})")
+            ln(f"    out_tg.add_tier({phone_tier})")
+            ln("    tgt.write_to_file(out_tg, 'for_extraction.TextGrid', format='long')")
+            ln("")
+            textgrid_for_script = "for_extraction.TextGrid"
+        elif ran_alignment:
+            textgrid_for_script = f"mfa_output/{stem}.TextGrid"
+        else:
+            ln("    # Use the TextGrid you uploaded, with only two tiers: words, then phones.")
+            textgrid_for_script = f"{stem}.TextGrid"
+        ln("    from new_fave import fave_audio_textgrid, write_data")
+        if reference:
+            ln("    from new_fave.measurements.reference import ReferenceValues")
+        ln("")
+        if any(Path(value).is_relative_to(BASE_DIR / "pipeline")
+               for value in (nf["recode_rules"], nf["labelset_parser"]) if value):
+            ln("    # Files under pipeline/resources/ are in VoxHumana's GitHub repository.")
+        if ft_overrides:
+            ln("    # ft_config.yml is included in your download and has the FastTrack settings")
+            ln("    # that differ from new-fave's defaults. This recreates it:")
+            ln("    import yaml")
+            ln("    with open('ft_config.yml', 'w') as f:")
+            ln(f"        yaml.dump({ft_overrides!r}, f)")
+            if "min_duration" in ft_overrides:
+                ln("    # (FastTrack keeps vowels strictly longer than min_duration, in seconds. Half a")
+                ln("    # ms below your minimum also keeps the vowels exactly that long.)")
+            ln("")
+        arguments = {
+            "speakers": nf["speakers"],
+            "recode_rules": shown_path(nf["recode_rules"]),
+            "add_rules": shown_path(nf["add_rules"]),
+            "labelset_parser": shown_path(nf["labelset_parser"]),
+            "point_heuristic": shown_path(nf["point_heuristic"]),
+            "vowel_place_config": nf["vowel_place_config"],
+            "f1_cutoff": nf["f1_cutoff"],
+            "f2_cutoff": nf["f2_cutoff"],
+            "no_optimize": nf["no_optimize"] or None,
+            "ft_config": "ft_config.yml" if ft_overrides else "default",
+        }
+        ln("    speakers = fave_audio_textgrid(")
         ln(f"        {audio_filename!r},")
-        ln(f"        {textgrid_repr},")
-        ln(f"        speakers={speakers!r},")
-        ln(f"        recode_rules={recode_rules!r},")
-        ln(f"        labelset_parser={labelset_parser!r},")
-        ln(f"        point_heuristic={point_heuristic!r},")
-        ln(f"        ft_config={ft_repr},")
-        ln(f"        include_overlaps={include_overlaps},")
-        ln(f"    )")
-        ln(f"    write_data(speakers, destination='newfave_output/')")
+        ln(f"        {textgrid_for_script!r},")
+        for name, value in arguments.items():
+            if value is not None:
+                ln(f"        {name}={value!r},")
+        if reference:
+            ln("        # The folder holding your own reference files:")
+            ln(f"        reference_values=ReferenceValues({reference['kind']}_corpus='reference/'),")
+        ln("    )")
+        which = f", which={nf['outputs']!r}" if nf["outputs"] else ""
+        ln(f"    write_data(speakers, destination='newfave_output/'{which})")
     else:
         ln("STEP 3 — VOWEL FORMANT EXTRACTION: skipped")
         ln(BAR)
@@ -1013,7 +1199,7 @@ def _write_server_log(
     except Exception:
         newfave_ver = "unknown"
     fave_ver = get_fave_version(config.get("fave_extract"))
-    mfa_ver = _get_mfa_version(m_cfg.get("conda_env", "aligner"))
+    mfa_ver = _mfa_version_used(config)
 
     # Audio/TextGrid stats — best effort, don't let failures break logging.
     try:
@@ -1107,29 +1293,25 @@ def _write_server_log(
     ln(f"  [MFA]")
     ln(f"  acoustic_model:           {m_cfg.get('acoustic_model', 'english_us_arpa')}")
     ln(f"  dictionary:               {m_cfg.get('dictionary', 'english_us_arpa')}")
-    ln(f"  fine_tune:                {m_cfg.get('fine_tune', False)}")
+    ln(f"  conda_env:                {m_cfg.get('conda_env')}")
+    ln(f"  fine_tune:                {m_cfg.get('fine_tune', False)}"
+       f"{' (requested, but ignored by this version)' if m_cfg.get('fine_tune_ignored') else ''}")
     ln(f"  num_jobs:                 {m_cfg.get('num_jobs', 1)}")
     ln(f"  oov_mode:                 {m_cfg.get('oov_mode', 'guess')}")
     if m_cfg.get("oov_mode") == "upload":
         ln(f"  oov_dictionary_file:      {m_cfg.get('oov_dictionary_original_filename')}")
         ln(f"  oov_merge_with_builtin:   {m_cfg.get('oov_merge_with_builtin', True)}")
-    nf_language = nf_cfg.get("language", "en")
-    nf_lang_defaults = LANGUAGE_DEFAULTS.get(nf_language, LANGUAGE_DEFAULTS["en"])
-    nf_point_heuristic = nf_cfg.get("point_heuristic", nf_lang_defaults["point_heuristic"])
-    nf_combine_preliquid = bool(nf_cfg.get("combine_preliquid", False)) and nf_language == "en"
-    nf_recode_rules_default = PRELIQUID_RECODE_RULES if nf_combine_preliquid else nf_lang_defaults["recode_rules"]
-    ln(f"  [new-fave]")
-    ln(f"  language:                 {nf_language}")
-    ln(f"  speakers:                 {nf_cfg.get('speakers', 'all')}")
-    ln(f"  recode_rules:             {nf_cfg.get('recode_rules', nf_recode_rules_default)}")
-    ln(f"  labelset_parser:          {nf_cfg.get('labelset_parser', nf_lang_defaults['labelset_parser'])}")
-    ln(f"  point_heuristic:          {nf_point_heuristic if nf_point_heuristic is not None else 'default (1/3 point)'}")
-    ln(f"  formant_ceiling:          {nf_cfg.get('formant_ceiling') or '(default)'}")
-    ln(f"  num_formants:             {nf_cfg.get('num_formants') or '(default)'}")
-    ln(f"  min_vowel_duration_ms:    {nf_cfg.get('min_vowel_duration_ms') or '(default)'}")
-    ln(f"  include_overlaps:         {nf_cfg.get('include_overlaps', True)}")
-    ln(f"  combine_preliquid:        {nf_combine_preliquid}")
-    if nf_combine_preliquid:
+    nf = newfave_options(nf_cfg)
+    ln("  [new-fave]")
+    for name, value in nf.items():
+        ln(f"  {name + ':':<26}{'(default)' if value is None else value}")
+    for name in NUMBERS:
+        if name not in nf:  # f1_cutoff and f2_cutoff are in both
+            value = nf_cfg.get(name)
+            ln(f"  {name + ':':<26}{'(default)' if value is None else value}")
+    if nf_cfg.get("reference"):
+        ln(f"  reference_values:         {nf_cfg['reference']['kind']}, {len(nf_cfg['reference']['files'])} file(s)")
+    if nf["combine_preliquid"]:
         ln(f"  include_intervocalic:     {nf_cfg.get('include_intervocalic', True)}")
     formants_engine = config.get("formants_engine", "newfave")
     ln(f"  formants_engine:          {formants_engine}")
@@ -1181,6 +1363,7 @@ def _write_server_log(
         "total_seconds":             round(total_seconds, 1),
         "audio_size_bytes":          audio_size_bytes,
         "audio_converted_from":      converted_from,
+        "audio_channels":            jobs.get(job_id, {}).get("audio_channels"),
         "audio_duration_seconds":    audio_duration_seconds,
         "textgrid_duration_seconds": textgrid_duration_seconds,
         "queue_position_at_submission": queue_position,
@@ -1204,12 +1387,15 @@ def _write_server_log(
         "mfa_fine_tune":             m_cfg.get("fine_tune", False),
         "mfa_oov_mode":              m_cfg.get("oov_mode", "guess"),
         "mfa_oov_merge_with_builtin": m_cfg.get("oov_merge_with_builtin", True),
-        "formant_ceiling":           nf_cfg.get("formant_ceiling"),
-        "num_formants":              nf_cfg.get("num_formants"),
-        "min_vowel_duration_ms":     nf_cfg.get("min_vowel_duration_ms"),
-        "include_overlaps":          nf_cfg.get("include_overlaps", True),
-        "combine_preliquid":         nf_combine_preliquid,
-        "include_intervocalic":      nf_cfg.get("include_intervocalic", True) if nf_combine_preliquid else None,
+        **{name: nf_cfg.get(name) for name in NUMBERS},
+        "vowel_labels":              _recode_choice(nf_cfg),
+        "point_rule":                _point_choice(nf_cfg),
+        "vowel_place":               nf_cfg.get("vowel_place"),
+        "no_optimize":               bool(nf_cfg.get("no_optimize")),
+        "reference_kind":            (nf_cfg.get("reference") or {}).get("kind"),
+        "newfave_outputs":           nf_cfg.get("outputs"),
+        "combine_preliquid":         nf["combine_preliquid"],
+        "include_intervocalic":      nf_cfg.get("include_intervocalic", True) if nf["combine_preliquid"] else None,
         "formants_engine":           formants_engine,
         "step_seconds":              step_seconds,
         "align_wait_seconds":        align_wait_seconds,
@@ -1474,7 +1660,13 @@ def _run_stage(run: _JobRun, stage: str) -> bool:
         error_tb = traceback.format_exc()
         # Write the full traceback to disk for debugging; never send it to the client.
         (JOBS_DIR / job_id / "error.log").write_text(error_tb)
-        job.update(status="error", error=_user_error_message(exc, current_step))
+        message = _user_error_message(exc, current_step)
+        job.update(status="error", error=message)
+        try:
+            _write_user_error_note(job_id, job, message, isinstance(exc, UserFacingError),
+                                   current_step, step_times)
+        except Exception:
+            pass  # the note is a courtesy; never let it change how the failure is handled
 
     _finish_job(run, current_step, error_tb, cancelled_by)
     return False
@@ -1569,27 +1761,93 @@ async def get_textgrid_tiers(textgrid: UploadFile = File(...)):
     }
 
 
-def _parse_min_vowel_duration_ms(value: Optional[str]) -> Optional[int]:
-    """
-    Validate the form's "Minimum vowel duration (ms)" field. Blank means
-    new-fave's own cutoff; otherwise a whole number of ms from 40 to 1000.
-    index.html checks the same rule before uploading.
+# The form's "Vowel labels" and "Measure formants at" menus. "add" and "replace"
+# mean an uploaded rules file, tried before the built-in rules or used alone.
+_RECODE_CHOICES = ("default", "cmu2phila", "norecode", "add", "replace")
+_POINT_CHOICES = ("default", "percent", "custom")
 
-    40 is as low as FastTrack can go: it runs a Praat intensity analysis on
-    each vowel plus window_length (25 ms) of padding, and Praat refuses
-    anything under 64 ms of sound, so a vowel shorter than ~39 ms fails and is
-    silently dropped no matter what min_duration says.
+
+def _recode_choice(nf_cfg: dict) -> str:
+    """Which "Vowel labels" choice a job's config came from, for usage stats."""
+    if nf_cfg.get("recode_original_filename"):
+        return "add" if nf_cfg.get("add_rules") else "replace"
+    return nf_cfg.get("recode_rules") or "default"
+
+
+def _point_choice(nf_cfg: dict) -> str:
+    if nf_cfg.get("point_percent") is not None:
+        return "percent"
+    return "custom" if nf_cfg.get("point_original_filename") else "default"
+
+
+async def _read_rules_file(upload: Optional[UploadFile], what: str, check) -> list | dict:
+    """Read an uploaded rules file and return its checked, cleaned contents."""
+    if upload is None or not upload.filename:
+        raise UserFacingError(f"Choose a {what} file (.yml), or pick a different option for it.")
+    # One byte over the limit is enough for check() to refuse it.
+    return check(await upload.read(MAX_RULES_BYTES + 1))
+
+
+async def _read_newfave_form(
+    language: str, numbers: dict, recode_rules: str, recode_file: Optional[UploadFile],
+    point_rule: str, point_file: Optional[UploadFile], reference_files: list[UploadFile],
+    outputs: Optional[str], combine_preliquid: bool,
+) -> tuple[dict, dict]:
     """
-    if not value or not value.strip():
-        return None
-    value = value.strip()
-    if not value.isdigit() or not 40 <= int(value) <= 1000:
-        raise HTTPException(
-            status_code=400,
-            detail="Minimum vowel duration must be a whole number of milliseconds "
-                   "from 40 to 1000, or left blank for new-fave's default.",
-        )
-    return int(value)
+    Check the form's new-fave settings before anything is saved.
+
+    Returns (config, rule files): the config entries they turn into, and
+    {config key: (file name, contents)} for rules to be written into the job's
+    folder once it exists. Raises UserFacingError for anything wrong.
+    """
+    config = parse_numbers(numbers)
+    point_percent = config.pop("point_percent")
+    config["outputs"] = parse_outputs(outputs)
+    rules = {}
+
+    if recode_rules not in _RECODE_CHOICES:
+        raise UserFacingError(f"Unknown vowel label setting: {recode_rules}.")
+    if recode_rules == "cmu2phila":
+        if language != "en":
+            raise UserFacingError("Philadelphia vowel labels only work with English.")
+        if combine_preliquid:
+            raise UserFacingError(
+                "Philadelphia vowel labels can't be combined with \"Treat vowels and following "
+                "liquids as single units\": those rules have no labels for the combined vowels."
+            )
+    if recode_rules in ("cmu2phila", "norecode"):
+        config["recode_rules"] = recode_rules
+    elif recode_rules in ("add", "replace"):
+        key = "add_rules" if recode_rules == "add" else "recode_rules"
+        checked = await _read_rules_file(recode_file, "recoding rules", check_recode_rules)
+        rules[key] = ("recode_rules.yml", checked)
+        config["recode_original_filename"] = recode_file.filename
+
+    if point_rule not in _POINT_CHOICES:
+        raise UserFacingError(f"Unknown measurement point setting: {point_rule}.")
+    if point_rule == "percent":
+        if point_percent is None:
+            raise UserFacingError("Enter the measurement point as a percentage from 0 to 100.")
+        rules["point_heuristic"] = ("point_rules.yml", fixed_point_rules(point_percent))
+        config["point_percent"] = point_percent
+    elif point_rule == "custom":
+        checked = await _read_rules_file(point_file, "measurement-point rules", check_point_rules)
+        rules["point_heuristic"] = ("point_rules.yml", checked)
+        config["point_original_filename"] = point_file.filename
+
+    if reference_files:
+        if len(reference_files) > MAX_REFERENCE_FILES:
+            raise UserFacingError(f"Upload at most {MAX_REFERENCE_FILES} reference files.")
+        if sum(f.size or 0 for f in reference_files) > MAX_REFERENCE_BYTES:
+            raise UserFacingError(
+                f"The reference files add up to more than {MAX_REFERENCE_BYTES // 1024 ** 2} MB."
+            )
+        if config["num_formants"] not in (None, 3):
+            raise UserFacingError(
+                "Reference values only work with 3 formants, new-fave's default. Leave Number of "
+                "formants blank, or remove the reference files."
+            )
+    return config, rules
 
 
 @app.post("/api/jobs")
@@ -1606,6 +1864,7 @@ async def create_job(
     condition_on_previous_text: bool = Form(True),
     acoustic_model: str = Form("english_us_arpa"),
     dictionary: str = Form("english_us_arpa"),
+    mfa_version: Optional[str] = Form(None),
     fine_tune: bool = Form(False),
     oov_mode: str = Form("guess"),
     oov_merge_with_builtin: bool = Form(True),
@@ -1614,7 +1873,22 @@ async def create_job(
     formant_ceiling: Optional[str] = Form(None),
     num_formants: Optional[str] = Form(None),
     min_vowel_duration_ms: Optional[str] = Form(None),
-    include_overlaps: bool = Form(True),
+    lowest_ceiling: Optional[str] = Form(None),
+    ceiling_steps: Optional[str] = Form(None),
+    smoothing_order: Optional[str] = Form(None),
+    time_step_ms: Optional[str] = Form(None),
+    window_length_ms: Optional[str] = Form(None),
+    f1_cutoff: Optional[str] = Form(None),
+    f2_cutoff: Optional[str] = Form(None),
+    vowel_place: bool = Form(True),
+    no_optimize: bool = Form(False),
+    recode_rules: str = Form("default"),
+    recode_file: Optional[UploadFile] = File(None),
+    point_rule: str = Form("default"),
+    point_percent: Optional[str] = Form(None),
+    point_file: Optional[UploadFile] = File(None),
+    reference_files: list[UploadFile] = File([]),
+    newfave_outputs: Optional[str] = Form(None),
     combine_preliquid: bool = Form(False),
     include_intervocalic: bool = Form(True),
     formants_engine: str = Form("newfave"),
@@ -1664,6 +1938,29 @@ async def create_job(
             detail=f"Unsupported dictionary '{dictionary}'. "
                    f"Supported: {sorted(SUPPORTED_MFA_DICTIONARIES)}",
         )
+
+    # The version picks which conda environment MFA runs in, so only versions
+    # installed here are accepted. No version (a page opened before the menu
+    # existed, or a direct API call) means the default.
+    installed_versions = installed_mfa_versions()
+    mfa_version = (mfa_version or "").strip() or default_mfa_version(installed_versions)
+    if mfa_version and mfa_version not in installed_versions:
+        if run_alignment:
+            raise HTTPException(
+                status_code=400,
+                detail=f"MFA {mfa_version} isn't available. Choose one of these versions under the "
+                       f"Alignment step's Advanced options: {', '.join(installed_versions) or '(none)'}. "
+                       "If it isn't in the menu, reload the page.",
+            )
+        mfa_version = default_mfa_version(installed_versions)
+    mfa_conda_env = installed_versions.get(mfa_version) or conda_env_for()
+
+    # Some versions accept --fine_tune and then do nothing. The form grays the
+    # box out for them; if it's sent anyway, leave the flag off and say so in
+    # the log rather than claim the alignment was fine-tuned.
+    fine_tune_ignored = bool(fine_tune and mfa_version and not fine_tune_works(mfa_version))
+    if fine_tune_ignored:
+        fine_tune = False
 
     # Out-of-vocabulary word handling only means anything when MFA alignment
     # actually runs. The Alignment step's advanced options (including this
@@ -1724,12 +2021,39 @@ async def create_job(
                        "formant-prediction method.",
             )
 
-    # new-fave only -- the field is hidden when FAVE-extract is chosen, so a
-    # value left in it then is ignored rather than validated.
-    min_vowel_duration_value = (
-        _parse_min_vowel_duration_ms(min_vowel_duration_ms)
-        if run_formants and formants_engine == "newfave" else None
-    )
+    # new-fave only -- these fields are hidden when FAVE-extract is chosen, so
+    # anything left in them then is ignored rather than checked.
+    newfave_config: dict = {}
+    newfave_rules: dict = {}
+    if run_formants and formants_engine == "newfave":
+        try:
+            newfave_config, newfave_rules = await _read_newfave_form(
+                newfave_language,
+                {
+                    "formant_ceiling": formant_ceiling, "num_formants": num_formants,
+                    "min_vowel_duration_ms": min_vowel_duration_ms,
+                    "lowest_ceiling": lowest_ceiling, "ceiling_steps": ceiling_steps,
+                    "smoothing_order": smoothing_order, "time_step_ms": time_step_ms,
+                    "window_length_ms": window_length_ms, "f1_cutoff": f1_cutoff,
+                    "f2_cutoff": f2_cutoff,
+                    "point_percent": point_percent if point_rule == "percent" else None,
+                },
+                recode_rules, recode_file, point_rule, point_file, reference_files,
+                newfave_outputs, combine_preliquid,
+            )
+        except UserFacingError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if no_optimize:
+            # These are part of the comparison being skipped, so new-fave would
+            # ignore them; drop them so the log doesn't say they were used.
+            vowel_place = False
+            newfave_config.update(f1_cutoff=None, f2_cutoff=None)
+        newfave_config.update(
+            vowel_place=vowel_place,
+            no_optimize=no_optimize,
+            combine_preliquid=combine_preliquid,
+            include_intervocalic=include_intervocalic,
+        )
 
     # The file picker's accept= list is only a hint to the browser; enforce
     # it here, before anything is written to disk.
@@ -1793,12 +2117,42 @@ async def create_job(
         audio_path = wav_path
         audio_converted_from = suffix.lower()
 
+    # Stereo whose channels cancel out when mixed (one channel's polarity
+    # inverted) leaves every step a near-silent mix: Whisper invents text and
+    # new-fave measures nothing. Catch it now rather than after the queue.
+    audio_channels = channel_count(audio_path)
+    if audio_channels and audio_channels > 1 and await asyncio.to_thread(
+        channels_cancel_out, audio_path
+    ):
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=400, detail=f"{original_name}: {OUT_OF_PHASE_MESSAGE}")
+
     # If a TextGrid was uploaded (Transcribe skipped), route it to the right directory:
     #   - Align is running  → whisper_output/ (utterance TextGrid for MFA)
     #   - Align is skipped  → mfa_output/     (MFA-format TextGrid for new-fave)
     uploaded_files = [original_name]
     if oov_mode == "upload" and oov_dictionary is not None:
         uploaded_files.append(oov_dictionary.filename or "custom_dictionary.dict")
+    # new-fave rule files go in the download, so a run can be repeated offline;
+    # reference files are the user's own and are deleted with the audio.
+    for key, (name, rules) in newfave_rules.items():
+        newfave_config[key] = str(write_rules(rules, job_dir / "newfave_settings" / name))
+    uploaded_files += [
+        newfave_config[key] for key in ("recode_original_filename", "point_original_filename")
+        if key in newfave_config
+    ]
+    if newfave_config and reference_files:
+        try:
+            newfave_config["reference"] = await asyncio.to_thread(
+                save_reference_files,
+                [(f.filename or "", await f.read()) for f in reference_files],
+                job_dir / "newfave_reference",
+            )
+        except UserFacingError as exc:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise HTTPException(status_code=400, detail=str(exc))
+        uploaded_files += newfave_config["reference"]["files"]
+
     tier_selection: Optional[dict] = None
     if textgrid is not None and not run_transcription:
         tg_original = textgrid.filename or "transcript.TextGrid"
@@ -1928,6 +2282,7 @@ async def create_job(
         try:
             merged_path = await asyncio.to_thread(
                 merge_or_validate_pronunciations, dictionary, new_pronunciations_path, oov_dir,
+                mfa_conda_env,
             )
         except UserFacingError as exc:
             shutil.rmtree(job_dir, ignore_errors=True)
@@ -1960,7 +2315,10 @@ async def create_job(
         "mfa": {
             "acoustic_model": acoustic_model,
             "dictionary": dictionary,
+            "version": mfa_version,
+            "conda_env": mfa_conda_env,
             "fine_tune": fine_tune,
+            "fine_tune_ignored": fine_tune_ignored,
             "oov_mode": oov_mode,
             "oov_resolved_dictionary_path": str(oov_resolved_dictionary_path) if oov_resolved_dictionary_path else None,
             "oov_merge_with_builtin": oov_merge_with_builtin,
@@ -1969,12 +2327,7 @@ async def create_job(
         },
         "newfave": {
             "language": newfave_language or "en",
-            "formant_ceiling": int(formant_ceiling) if formant_ceiling else None,
-            "num_formants": int(num_formants) if num_formants else None,
-            "min_vowel_duration_ms": min_vowel_duration_value,
-            "include_overlaps": include_overlaps,
-            "combine_preliquid": combine_preliquid,
-            "include_intervocalic": include_intervocalic,
+            **newfave_config,
         },
         "formants_engine": formants_engine,
         "fave_extract": {
@@ -2042,6 +2395,7 @@ async def create_job(
         "audio_filename": audio_path.name,
         # Original extension (".m4a") if the upload was converted to WAV.
         "audio_converted_from": audio_converted_from,
+        "audio_channels": audio_channels,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "download_token": download_token,
         # 1 = no one ahead (next up); >1 = that many jobs (including this one)
@@ -2059,6 +2413,23 @@ async def create_job(
     _enqueue(run, "align" if PIPELINE and not run_transcription else "transcribe")
 
     return JSONResponse({"job_id": job_id, "download_token": download_token})
+
+
+def _estimated_seconds_left(job_id: str, stage: str) -> Optional[float]:
+    """Rough time until a queued or running job finishes, waiting included.
+
+    Uses the per-step estimates in web/scheduler.py, so it's only as good as
+    they are (most jobs land within about 0.6–1.6× of them). Time spent
+    waiting for the alignment queue after Whisper isn't predicted; it's
+    usually short, since alignment is the quicker half.
+    """
+    run = _job_runs.get(job_id)
+    seconds = _QUEUES[stage].seconds_until_done(job_id)
+    if run is None or seconds is None:
+        return None
+    if stage == "transcribe" and PIPELINE:
+        seconds += run.align_cost
+    return seconds
 
 
 def _job_status_payload(job_id: str) -> Optional[dict]:
@@ -2080,6 +2451,9 @@ def _job_status_payload(job_id: str) -> Optional[dict]:
     if job["status"] not in ("queued", "running") or stage is None:
         return job
     queue = _QUEUES[stage]
+    seconds_left = _estimated_seconds_left(job_id, stage)
+    if seconds_left is not None:
+        job["estimated_seconds_left"] = round(seconds_left)
     order = queue.predicted_order()
     if job_id not in order:
         if job["status"] == "queued":
@@ -2136,11 +2510,51 @@ async def get_jobs_status(ids: str):
 
 
 @app.get("/api/queue")
-async def get_queue():
+async def get_queue(
+    request: Request,
+    audio_seconds: Optional[float] = None,
+    whisper_model: str = "small",
+    transcription: bool = True,
+    alignment: bool = True,
+    formants: bool = True,
+    submitter_id: Optional[str] = None,
+    priority: bool = False,
+):
     """Current queue size, shown on the form before submitting.
 
     Only counts are exposed — never job IDs, which double as status lookup keys.
+
+    With audio_seconds (and the form's other settings), also returns a rough
+    estimate for that file: how long it would wait before starting, and how
+    long it would take to process. The wait comes from the same fair-share
+    prediction the queue uses, so it accounts for who's asking (submitter_id,
+    as sent on submit) and for class-code priority. The estimate only ever
+    reveals totals, never anything about other people's jobs.
     """
+    estimate = None
+    if audio_seconds is not None and 0 < audio_seconds <= 24 * 3600 and (
+        transcription or alignment or formants
+    ):
+        model = whisper_model if whisper_model in WHISPER_TIME else "small"
+        transcribe_cost, align_cost = estimate_stage_times(
+            audio_seconds, model, transcription, alignment, formants,
+        )
+        if PIPELINE:
+            stage = "transcribe" if transcription else "align"
+            first_cost = transcribe_cost if transcription else align_cost
+        else:  # one queue runs the whole job
+            stage, first_cost = "transcribe", transcribe_cost + align_cost
+        submitter = (
+            submitter_id if submitter_id and _SUBMITTER_ID_RE.match(submitter_id)
+            else f"ip:{_get_client_ip(request)}"
+        )
+        hypothetical = QueuedJob("(estimate)", submitter, first_cost,
+                                 "priority" if priority else None)
+        estimate = {
+            "wait_seconds": round(_QUEUES[stage].wait_for_new_job(hypothetical)),
+            "processing_seconds": round(transcribe_cost + align_cost),
+        }
+
     running = sum(q.running_count() for q in _QUEUES.values())
     waiting = sum(q.pending_count() for q in _QUEUES.values())
     # While a class window is open, the form warns people without the code
@@ -2157,6 +2571,7 @@ async def get_queue():
         "waiting": waiting,
         "submitters": len(transcribe_queue.submitters() | align_queue.submitters()),
         "class_priority_minutes_left": priority_minutes_left,
+        "estimate": estimate,
     })
 
 
@@ -2196,16 +2611,29 @@ async def check_class_code(code: str = ""):
     })
 
 
+def _fill_page(page: Path) -> str:
+    """An HTML page with its placeholders filled in.
+
+    style.css gets a ?v= tag that changes whenever the file does. The server
+    sends no caching headers, so without it a browser could keep using its
+    cached copy after a deploy, and new parts of the page showed up unstyled.
+    """
+    css_hash = hashlib.sha256((page.parent / "style.css").read_bytes()).hexdigest()[:12]
+    html = page.read_text()
+    html = html.replace("__ROOT_PATH__/style.css", f"__ROOT_PATH__/style.css?v={css_hash}")
+    html = html.replace("__ROOT_PATH__", ROOT_PATH)
+    html = html.replace("__VERSION__", APP_VERSION)
+    html = html.replace("__MFA_VERSIONS__", json.dumps(describe_versions()).replace("<", "\\u003c"))
+    return html
+
+
 # ─── Admin (class codes + queue view) ─────────────────────────────────────────
 # Not linked from the site. Every /api/admin route requires the token from
 # data/admin_token.txt as `Authorization: Bearer <token>`.
 
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 async def serve_admin():
-    html = _ADMIN_HTML.read_text()
-    html = html.replace("__ROOT_PATH__", ROOT_PATH)
-    html = html.replace("__VERSION__", APP_VERSION)
-    return HTMLResponse(html)
+    return HTMLResponse(_fill_page(_ADMIN_HTML))
 
 
 @app.get("/api/admin/class-codes")
@@ -2307,6 +2735,9 @@ async def download_results(job_id: str, token: str = ""):
             # Skip MFA working directories (large, not useful to users)
             if "mfa_corpus" in f.parts or "mfa_temp" in f.parts:
                 continue
+            # The user's own reference files, normally gone by now
+            if "newfave_reference" in f.parts:
+                continue
             # Skip the uploaded audio file kept server-side
             if f.name == audio_filename:
                 continue
@@ -2326,10 +2757,7 @@ async def download_results(job_id: str, token: str = ""):
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def serve_index():
-    html = _INDEX_HTML.read_text()
-    html = html.replace("__ROOT_PATH__", ROOT_PATH)
-    html = html.replace("__VERSION__", APP_VERSION)
-    return HTMLResponse(html)
+    return HTMLResponse(_fill_page(_INDEX_HTML))
 
 
 # Serve static files last so API routes take priority

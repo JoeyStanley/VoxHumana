@@ -16,57 +16,15 @@ with no inter-speaker variation).
 
 ---
 
-## MFA: additional acoustic models and dictionaries (done)
+## MFA: custom dictionaries — end-to-end testing and per-language help
 
-Done: the Alignment section's acoustic model and dictionary dropdowns list all 5 supported
-languages (`english_us_arpa`, `spanish_mfa`, `french_mfa`, `german_mfa`, `portuguese_mfa`),
-auto-paired to the Whisper language selection via `syncLanguage()`/`LANG_TO_MFA` in
-`web/static/index.html`, with no "coming soon" gating. See "Multi-language support: next
-languages" below for the up-to-date checklist for adding further languages.
-
----
-
-## Investigate how new-fave detects overlapping speech
-
-The `include_overlaps` parameter in `fave_audio_textgrid` excludes vowels that occur during
-overlapping speech when set to False. It's not yet clear how new-fave determines what counts
-as "overlapping" — specifically:
-
-- Does it look at other tiers in the TextGrid? If so, which ones, and what label conventions
-  does it expect?
-- VoxHumana currently produces a single-speaker TextGrid from MFA (one Word tier, one Phone
-  tier). If new-fave's overlap detection requires a second speaker tier to be present, the
-  `include_overlaps=False` option may have no effect for our use case.
-- If it does require a second tier: would it be worth adding an interviewer transcript tier
-  to the TextGrid so that back-channels and interviewer overlaps are flagged? This would
-  require either a separate transcription pass for the interviewer or manual annotation.
-
-Check new-fave source (`mark_overlaps` in `new_fave/utils/textgrid.py`) to understand the
-detection logic before advertising this option to users.
-
----
-
-## MFA: custom dictionaries (done)
-
-OOV word extraction to `mfa_output/oovs_found.txt` is implemented and confirmed working
-end-to-end on 2026-09-04: a real recording containing the coined word "mormonese" correctly
-surfaced it in `oovs_found.txt`, both on a fresh Whisper transcription and via Trolley mode's
-"skip Transcription" path re-running just MFA on the same audio.
-
-Done on 2026-09-16: users can now supply custom pronunciations for out-of-vocabulary words via
-an `oov_mode` control in the Alignment step's Advanced options — "Let MFA guess" (G2P, default),
-"Upload a custom dictionary file" (merge with or replace the built-in dictionary), or "Type
-custom words" (always merges). Custom pronunciations are validated against the selected
-dictionary's phone set synchronously at job submission (`merge_or_validate_pronunciations()` in
-`pipeline/align_with_mfa.py`, called from `web/app.py`'s `create_job`) so a bad phone symbol
-fails immediately with a specific error instead of surfacing deep into a background alignment
-run. See `pipeline/languages.py` for the G2P model mapping and dictionary-file resolution.
-
-Not done: this hasn't been tested end-to-end yet (marked "(experimental)" in the UI in the
-meantime). Before removing that label, work through:
+The custom-pronunciation options (the `oov_mode` control in the Alignment step's Advanced
+options) haven't been tested end-to-end yet, so they're marked "(experimental)" in the UI.
+Before removing that label, work through:
 - One-time setup: confirm `mfa model download g2p english_us_arpa/french_mfa/german_mfa` are
   installed on the server — without them, "Let MFA guess" silently no-ops like the old default.
-- Golden path: reuse the "mormonese" test recording above through all three modes (guess,
+- Golden path: run the "mormonese" test recording
+  (`data/sample_audio/1min/PhonicID002-Gavin_mormonese.wav`) through all three modes (guess,
   upload+merge, upload+replace with a small dictionary, type) and confirm the expected
   pronunciation/alignment behavior in each case.
 - Fail-fast: submit a deliberately wrong phone (e.g. `hello` with `H` instead of `HH`) via
@@ -79,7 +37,7 @@ meantime). Before removing that label, work through:
 - Confirm `data/jobs/<id>/mfa_oov/` is deleted after the job finishes, and that a batch of 2+
   files with Upload mode selected once validates/runs each row independently.
 
-Not done: per-language phone-set instructions in the OOV upload/type UI are currently generic
+Per-language phone-set instructions in the OOV upload/type UI are currently generic
 ("e.g. CMU ARPABET for english_us_arpa") rather than dynamically rewritten per selected
 dictionary — writing accurate phone-set copy for each of the 5 supported dictionaries is real
 content work, not yet done.
@@ -88,18 +46,10 @@ content work, not yet done.
 
 ## Multi-language support: next languages (priority)
 
-Bumped to priority on 2026-10-01: adding a language used to mean someone with server access
-had to be walked through a manual sequence of `mfa model download` commands by hand. That's no
-longer true — `scripts/setup_mfa_models.sh` derives the full model list (acoustic, dictionary,
-G2P) straight from `pipeline/languages.py` and downloads whatever's missing, idempotently. Now
-that the install workflow is understood end-to-end (including how to run it under the `shiny`
-service account on the production server), the server-side part of adding a language is a
-non-issue — what's left is genuinely just the per-language wiring/testing checklist below.
-
-Whisper, MFA, and the UI language selector are wired up for multiple languages; English,
-Spanish, French, German, and Portuguese (`english_us_arpa`/`spanish_mfa`/`french_mfa`/
-`german_mfa`/`portuguese_mfa`) are all live end-to-end for Transcription + Alignment (Formant
-extraction is disabled for non-English — see below).
+Getting models onto the server is no longer a hurdle: `scripts/setup_mfa_models.sh` reads the
+model list from `pipeline/languages.py` and downloads whatever's missing (run it under the
+`shiny` service account on the production server). What's left for each new language is the
+wiring/testing checklist below.
 
 ### Adding a new language (checklist)
 1. Download MFA models on the server:
@@ -130,8 +80,7 @@ not knowing how to get new models onto the server (see note above) — just need
 per-variant wiring/testing.
 
 ### Planned next languages
-English, Spanish, French, German, and Portuguese are done (see above). Next, roughly in order:
-regional Spanish/Portuguese variants (above); then Italian, Dutch, Mandarin, Japanese, Korean,
+Next, roughly in order: regional Spanish/Portuguese variants (above); then Italian, Dutch, Mandarin, Japanese, Korean,
 and others where both Whisper and MFA have solid models — check MFA's model catalog
 (`mfa model download acoustic`/`dictionary`/`g2p` with no name) against Whisper's supported
 languages before committing to one, same as was done for the regional-variant gap above.
@@ -139,50 +88,7 @@ languages before committing to one, same as was done for the regional-variant ga
 ### Also consider
 - The `task` parameter in Whisper: setting `task="translate"` outputs an English transcript
   even for non-English audio. This could be a useful intermediate mode (transcribe → English
-  → MFA with English models) before full multi-language MFA support is ready.
-
----
-
-## Formant extraction for non-English languages (not yet implemented)
-
-new-fave is NOT purely English-only — the underlying FastTrack analysis is language-independent.
-The shipped `fasttrack_config.yml` already includes the full IPA vowel inventory in
-`target_labels`, so it would detect and measure Spanish vowels (a, e, i, o, u) correctly.
-
-### What needs to change to enable it
-
-The three parameters VxH passes to `fave_audio_textgrid` are English-specific:
-
-| Parameter | Current value | Fix for non-English |
-|---|---|---|
-| `recode_rules` | `"cmu2labov"` | `"norecode"` — identity pass-through; IPA labels preserved as-is |
-| `labelset_parser` | `"cmu_parser"` | `None` — skip CMU stress-digit parsing |
-| `point_heuristic` | `"fave"` | leave as `"fave"` — unknown labels fall back to `1/3` point, which is fine |
-
-new-fave ships a built-in `norecode` scheme specifically for this purpose.
-
-### What the output would look like
-- Vowel labels in the CSV would be IPA symbols (e.g. `a`, `e`, `i`, `o`, `u` for Spanish)
-  rather than Labov notation (`ae`, `iy`, etc.)
-- F1–F4 measurements would be acoustically valid
-- The FAVE measurement-point heuristic defaults to `1/3` through the vowel for any
-  unrecognized label — reasonable but not language-tuned
-
-### Open question: optimizer behavior
-The `vowel_place.yml` patterns drive the front/back optimization step. Some Spanish vowels
-happen to match (`e` → front, `i` → front, `o` → back) but `a` and `u` don't match
-anything. Whether this degrades the optimizer meaningfully needs a real-data test before
-shipping.
-
-### Implementation plan
-1. In `pipeline/extract_with_newfave.py` (or the config layer), branch on the MFA model
-   name: if non-English, pass `recode_rules="norecode"` and `labelset_parser=None`.
-2. Remove the formant lock-out from the UI (`syncLanguage()` in `index.html`) and the
-   backend safety net (`FORMANT_SUPPORTED_LANGUAGES` in `app.py`).
-3. Test on a real Spanish recording; check that the CSV is populated and formant values
-   are plausible.
-4. Decide whether to expose the `recode_rules` choice to power users (probably not needed
-   for most researchers).
+  → MFA with English models) for languages that MFA doesn't have models for.
 
 ---
 
@@ -242,42 +148,14 @@ just need a reliable "tab closed" signal to call it.)
 
 ## Client-side job persistence: cross-machine recovery (optional)
 
-`localStorage`-based job recovery (restoring the progress/done view after a tab reload,
-and a "recent jobs" list for multiple submissions) is already implemented. The one piece
-left, and it's optional:
-
-**Cross-machine / cross-browser recovery** — `localStorage` only helps on the same browser
-profile and machine. For "I want to check a job from my phone" or "I cleared my browser
-data," recovery would require a job-ID-only lookup form. Open question: should it expose
+`localStorage` job recovery only helps on the same browser profile and machine. For "I want
+to check a job from my phone" or "I cleared my browser data," recovery would require a
+job-ID-only lookup form. Open question: should it expose
 only status (queued/running/done/error — safe, no data leak) or also the download link?
-This ties to the "Job ID guessability" item under Security audit below (job IDs are only
-~1,190 combinations/day and are not secret). Recommendation: status-only for a bare job ID;
+Job IDs are not secret (about 4,000 possible IDs per day: two of 64 organ stops), so they
+shouldn't unlock anything beyond status. Recommendation: status-only for a bare job ID;
 still require the token for downloads, so the download token stays the actual bearer
 credential.
-
----
-
-## Processing time estimation (not yet built)
-
-Currently shows: "Processing time scales with recording length — a 1-hour interview
-may take up to an hour." Replace with a real estimate when enough data exists.
-
-### How to build it
-1. Record two values for every completed job: audio duration (seconds) and total
-   wall-clock processing time (seconds). Store these alongside the job log.
-2. Once ~20–30 jobs have completed, fit a simple linear regression:
-   estimated_time = a × audio_duration + b
-   (or separate models per Whisper model size, since turbo ≠ large-v3 speed)
-3. Show the estimate on the progress screen: "Estimated time remaining: ~12 min"
-   Update it as steps complete and actual step times are known.
-4. Ask Claude to help build/tune the model once the data exists.
-
-### Notes
-- Whisper is the dominant cost (~1× real-time without GPU, ~0.1× with GPU)
-- MFA is fast (<1 min for most interviews)
-- new-fave is fast (<1 min)
-- Estimate should probably be shown *before* submit (on the form) so users can
-  decide whether to use close-tab mode or keep the tab open
 
 ---
 
@@ -295,7 +173,7 @@ a failed job locally without going through the web interface. Options to conside
   - Flags for overriding config (model size, language, MFA env, etc.)
   - Print full Whisper output, MFA stdout/stderr, new-fave warnings
 
-Ask: does the existing `tests/test_pipeline.py` + the web error screen already cover
+Ask: does the web error screen plus the server-side error.log already cover
 the debugging workflow well enough? If users can report a job ID and you can find
 the error.log, a separate CLI debug tool may not be worth the maintenance cost.
 
@@ -304,42 +182,29 @@ so that processing is completely replicable.
 
 ---
 
-## User Guide tab (does not exist yet — needs to be built)
-Add a "User Guide" tab to the UI (alongside the main upload form). Content to include:
+## User Guide: privacy notice and compression tips
 
 ### Privacy notice
-Make clear that VoxHumana respects the sensitivity of sociolinguistic recordings:
+The README has this, but the in-app help doesn't: the FAQ's "Is my audio stored on the
+server?" never says where processing happens or how long results are kept. Make clear
+that VoxHumana respects the sensitivity of sociolinguistic recordings:
   - All processing happens entirely on BYU's server — your audio is never sent to
     OpenAI or any other external service. Whisper, MFA, and new-fave all run locally.
   - Uploaded audio is deleted from the server as soon as processing finishes.
   - Result files are available for download for 72 hours, then deleted.
   - No audio or transcripts are retained, shared, or used for any other purpose.
 
-### If your file is over 1 GB
-Preferred: split the recording into segments.
-  - Recommended tool: Audacity (free) — File > Export > Export Multiple, split by time
-  - Command-line option: `ffmpeg -i interview.wav -f segment -segment_time 1800 -c copy part%03d.wav`
-    (splits into 30-minute chunks; adjust segment_time as needed)
-  - Run each segment through VxH separately, then combine the output CSV files.
-
-Also works: compress to a smaller format before uploading.
+### If your file is over 1 GB: compression
+The guide and FAQ explain splitting, but not this alternative: compress to a smaller
+format before uploading.
   - MP3 (320 kbps): good quality, ~1/5 the size of WAV
   - FLAC: lossless compression, ~1/2 the size of WAV
   - `ffmpeg -i interview.wav -b:a 320k interview.mp3`
   - VxH accepts .wav, .mp3, .flac, and other common formats.
 
-### If VxH is taking too long
-Processing time scales with recording length. Without a GPU, Whisper transcription
-alone takes roughly 1× real-time (a 60-minute interview takes ~60 minutes).
+---
 
-Options:
-  - Split the recording (see above) and run segments in parallel on separate machines.
-  - Use a smaller Whisper model (e.g., "small" or "base") — faster but less accurate.
-  - Run VxH locally via the command line (`python main.py`), which avoids upload time
-    and lets you run on your own hardware with a GPU.
-  - Contact the lab for access to a GPU-equipped server if you have many recordings.
-
-## Security audit (not yet done)
+## Security audit (remaining items)
 
 VoxHumana handles sensitive sociolinguistic data — identifiable voices and personal
 conversations from research participants. A dedicated security review should be done
@@ -353,15 +218,6 @@ before the tool is opened to broad public use. Key areas to audit:
 - **Audio deletion**: confirm the audio file is always deleted after processing,
   including on pipeline failure. Orphan cleanup (end-of-job sweep) exists but should
   be verified under crash conditions.
-- **On-server processing**: all three tools (Whisper, MFA, new-fave) run entirely
-  locally — audio never leaves the server. This should be stated explicitly in the
-  User Guide and privacy notice.
-- **Job ID guessability**: job IDs are YYMMDD_Stop1_Stop2 (~1,190 combinations
-  per day). A determined person could enumerate today's IDs. Consider whether result
-  downloads need any additional authentication (e.g. a one-time token) if the tool
-  is used for sensitive studies.
-- **Upload validation**: confirm that only audio files can be uploaded (check MIME
-  type and extension), and that the 1 GB size limit is enforced server-side.
 
 ---
 
@@ -370,31 +226,39 @@ before the tool is opened to broad public use. Key areas to audit:
 Check to see if there is a Nigerian English model for Whisper. There apparently is one
 for MFA. See about incorporating that. (Might as well do British, Australian, etc as well if they're there.)
 
+## Collapsing vowel categories
+
+The Labov-style labels split some vowels finer than everyone needs: `ah` (*father*) from `o`
+(*cot*), or `ay0`, `iyF`, and `owF` from `ay`, `iy`, and `ow`. Offer a way to merge the ones a user
+doesn't want. For now, someone can do it with an uploaded rules file, or afterward in the `label`
+column.
+
+---
+
 ## Previous versions of software (High priority)
 
-Add (old) FAVE and add MFA 1.0. These together would (I believe) reproduce DARLA output.
+Add MFA 1.0. Together with FAVE-extract (added in 0.15.0), this would (I believe) reproduce
+DARLA output. The form's version menu only finds versions installed with conda, and 1.0 was never
+on conda: it's a download from MFA's GitHub releases (`v1.0.1`, for Linux and Mac) with its own
+command line and model format, so it needs its own code in `pipeline/align_with_mfa.py`.
 
-While we're at it, add other versions of MFA.
+When a release of MFA fixes fine-tuning ([issue 978](https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues/978)),
+update `fine_tune_works()` in `pipeline/mfa_versions.py` so the checkbox comes back for it.
 
 ## Multiple jobs at once
 
-**Status (2026-10-05): two-queue pipeline done.** Fair-share scheduling (cheapest jobs first,
-24-hour aging, class-code priority) runs in two queues at once: transcription (Whisper) and
-alignment (MFA + formants), with the alignment queue's core lent to Whisper when it's idle.
-The server went from 2 to 4 cores / 10 GB RAM on 2026-10-05. Not done yet:
+The two-queue fair-share scheduler is in place (0.18.2). Still to do:
 - **Priority preemption** (discussed 2026-10-05): when class-code jobs arrive, drop a running
   non-priority Whisper job to 1 core, or pause it at a 30-second window boundary
   (`_follow_thread_target()` in `pipeline/transcribe_with_whisper.py` is where a pause would
   go), and run 2–3 alignment jobs side by side. Running several MFA jobs at once needs testing
   first. Open question: preempt for class codes only, or for short jobs too?
-- Refit the time estimates in `web/scheduler.py` once there are ~20–30 jobs on the new
-  hardware (filter `summary.jsonl` on `cpu_cores` and `pipeline`). Revisit Small vs. Turbo
-  as the default then: Turbo may be much faster without the old memory pressure.
+- Small vs. Turbo as the default: refit on the 6-core server (Dec 2026), Turbo is still about
+  3× slower than Small (0.95 vs. 0.33 seconds per second of audio), so the old memory pressure
+  wasn't the main cost.
 - Auto-deploy (`scripts/deploy.sh`) restarts the server on every push, which wipes the
   in-memory queue and kills the running job. Consider waiting until the queue is idle.
 - Tune the cost weights in `web/scheduler.py` against `data/logs/summary.jsonl`.
-
-Original note: This might be a server permissions thing, but I'd like to make it faster on the server. I'd also like to intelligently manage a queue of jobs: prioritize shorter ones and only tap into some of the threads/cores for the long queues when they're not otherwise being used by shorter jobs. 
 
 ## Support for .txt transcriptions
 
@@ -520,22 +384,6 @@ Tested end-to-end against real audio (`data/sample_audio/1min/PhonicID002-Gavin_
 
 Instead of imposing a tier order, let the user pick. This would be an "advanced option" for MFA.
 
-## Stereo?
-
-Check to make sure that stereo audio files can indeed be processed. (Per Jen)
-
-## Browser tab title reflects job status
-
-Right now the tab title is static, so you have to actually check the tab to see progress.
-Update `document.title` to reflect what's happening:
-
-- **One job**: show queue position while waiting ("Queued (2 of 3) — VoxHumana"), then the
-  current pipeline stage while running ("Transcribing… — VoxHumana", "Aligning (MFA)… —
-  VoxHumana", "Extracting formants… — VoxHumana"), then done/error state.
-- **Multiple jobs** (batch): not sure yet what the best summary looks like — maybe a count
-  of in-progress/done ("3 running, 1 done — VoxHumana")? Worth revisiting once the one-job
-  case is in and it's clearer what reads well in a cramped tab title.
-
   ## UXUI
 
   Check with the UX/UI folks in ODH to see if they can offer advice on this.
@@ -548,8 +396,6 @@ Update `document.title` to reflect what's happening:
 ## Misc emails
 
 From Justin Fuller (not sure I can help)
-From Eric Armstrong (done)
-From Kara Becker (done)
 From Joe Pater
 
 ## Security concerns

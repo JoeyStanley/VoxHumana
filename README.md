@@ -26,6 +26,7 @@ Results are delivered as a zip file containing:
 | `*_recoded.TextGrid` | Praat TextGrid with vowels relabeled in Labov vowel-class notation |
 | `processing_log.txt` | Full record of every parameter used and how to replicate the run offline |
 | `oovs_found.txt` | Words not found in MFA's dictionary (included only if any were found) |
+| `error.txt` | Only if the job failed (in "Download partial results"): which step failed, what went wrong, and which steps finished first |
 
 Output files are organized into subdirectories by pipeline step (`whisper_output/`, `mfa_output/`, `newfave_output/`).
 
@@ -45,28 +46,57 @@ Key differences:
 
 ## Running locally
 
-VoxHumana runs as a local web server. You will need:
+VoxHumana can run entirely on your own computer. Your audio never leaves your machine, which matters if your IRB protocol or data agreement doesn't allow uploading recordings to an outside server. Running locally also skips the upload and the queue, and Whisper is much faster on a computer with an NVIDIA GPU. VoxHumana has been run on macOS and Linux; Windows is untested.
 
-- Python 3.13+
-- [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg` on Mac, `apt install ffmpeg` on Linux)
-- [Montreal Forced Aligner](https://montreal-forced-aligner.readthedocs.io) (installed separately via conda — see MFA docs)
+Setup is a one-time process.
 
-Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`, `.aif`. `.m4a` and `.ogg` uploads are converted to WAV with ffmpeg, since MFA can't read `.m4a` and the Praat bundled with new-fave can't read either. Maximum file size: 1 GB.
+**1. Install the supporting software.**
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the right version of Python (3.13+) and all of VoxHumana's Python packages for you.
+- [ffmpeg](https://ffmpeg.org), for reading audio (`brew install ffmpeg` on Mac, `sudo apt install ffmpeg` on Linux).
+- [Praat](https://www.praat.org), which VoxHumana uses to build the transcript and the final TextGrid. On a Mac, having Praat.app in your Applications folder is enough. Otherwise, put `praat` on your `PATH` or set the `VXH_PRAAT_PATH` environment variable to its location.
+- [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install) (or another conda), which MFA needs.
+
+**2. Download VoxHumana and its Python packages.**
 
 ```bash
 git clone https://github.com/JoeyStanley/VoxHumana.git
 cd VoxHumana
-pip install -e .
-uvicorn web.app:app --reload
+uv sync
 ```
 
-Then open [http://localhost:8000](http://localhost:8000) in your browser.
-
-**Command-line use.** You can also run the pipeline directly on a file without the web interface:
+**3. Install the Montreal Forced Aligner and its models.** MFA needs its own conda environment, named `aligner`:
 
 ```bash
-python main.py path/to/audio.wav path/to/output/dir
+conda create -n aligner -c conda-forge montreal-forced-aligner=3.4.5 -y
+bash scripts/setup_mfa_models.sh
 ```
+
+The setup script downloads the acoustic models, dictionaries, and G2P models for every language VoxHumana supports. It's safe to run again; it skips anything already downloaded.
+
+To choose between versions of MFA, install each one in its own environment with a name that starts with `aligner-`, such as `conda create -n aligner-3.3.9 -c conda-forge montreal-forced-aligner=3.3.9 -y`. They share the same models, and VoxHumana lists every version it finds in the form.
+
+**4. (Optional) Install FAVE-extract.** You only need this for the legacy FAVE-extract option in the formant step. Run `bash scripts/setup_fave_extract.sh`. FAVE-extract also needs `praat` on your `PATH`, even on a Mac.
+
+**Start VoxHumana:**
+
+```bash
+uv run uvicorn web.app:app --port 8000
+```
+
+Then open [http://localhost:8000](http://localhost:8000) in your browser. It's the same interface as the online version. The first time you use a Whisper model, it downloads (about 460 MB for Small, the default), so that first job takes a few extra minutes.
+
+Accepted audio formats: `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aiff`, `.aif`. `.mp3`, `.m4a`, and `.ogg` uploads are converted to WAV with ffmpeg, since MFA can't read `.m4a`, the Praat bundled with new-fave can't read `.m4a` or `.ogg`, and it reads `.mp3` about 35 ms late. Stereo files are mixed to mono for MFA, which otherwise aligns only the left channel; Whisper and the formant measurement already hear both channels mixed. Maximum file size: 1 GB.
+
+**Command-line use.** You can also run all three steps on one file without the web interface:
+
+```bash
+uv run python main.py path/to/audio.wav path/to/output/dir --language en
+```
+
+`--language` can be `en`, `es`, `fr`, `de`, or `pt` (English is the default). The command line uses the default settings for every step; for any other options, use the web interface. It also doesn't convert `.m4a` or `.ogg` files, so convert those to WAV first.
+
+To set VoxHumana up on a server for your lab, see [TODO_for_server.md](TODO_for_server.md).
 
 ## The name
 

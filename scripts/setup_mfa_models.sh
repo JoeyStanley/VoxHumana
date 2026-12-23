@@ -42,7 +42,7 @@ if ! MFA_VERSION_OUTPUT=$(conda run -n "$CONDA_ENV" mfa version 2>&1); then
   echo "$MFA_VERSION_OUTPUT" | sed 's/^/    /'
   echo
   echo "If the env doesn't exist yet, see TODO_for_server.md section 3 to create it:"
-  echo "  conda create -n $CONDA_ENV -c conda-forge montreal-forced-aligner -y"
+  echo "  conda create -n $CONDA_ENV -c conda-forge montreal-forced-aligner=3.4.5 -y"
   exit 1
 fi
 echo "MFA version: $MFA_VERSION_OUTPUT"

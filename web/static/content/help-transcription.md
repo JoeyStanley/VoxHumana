@@ -21,8 +21,8 @@ improve accuracy on names, places, or unusual vocabulary that Whisper might othe
 
 ### Model size
 
-- **Small** (default) — Fastest option: on the VoxHumana server, about 50 minutes for a 1-hour recording. Accuracy degrades noticeably on nonstandard speech, so check the transcript, or choose Turbo if accuracy matters more than speed.
-- **Turbo** — Nearly as accurate as Large, but about 3× slower than Small on the server (roughly 3 hours for a 1-hour recording).
+- **Small** (default) — Fastest option: on the VoxHumana server, about 20 minutes to transcribe a 1-hour recording. Accuracy degrades noticeably on nonstandard speech, so check the transcript, or choose Turbo if accuracy matters more than speed.
+- **Turbo** — Nearly as accurate as Large, but slower: about an hour to transcribe a 1-hour recording on the server.
 - **Medium** — A middle ground between Small and Large.
 - **Large** — Most accurate, and by far the slowest. Worth trying only if Turbo produces problematic transcripts.
 

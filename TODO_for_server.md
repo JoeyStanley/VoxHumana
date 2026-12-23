@@ -64,8 +64,23 @@ echo 'source $HOME/miniconda3/etc/profile.d/conda.sh' >> ~/.bashrc
 Create the aligner environment:
 
 ```bash
-conda create -n aligner -c conda-forge montreal-forced-aligner -y
+conda create -n aligner -c conda-forge montreal-forced-aligner=3.4.5 -y
 ```
+
+### Adding another version of MFA
+
+VoxHumana offers every version of MFA it finds in a conda environment named `aligner` or
+`aligner-<something>`. Create the environment as the account that runs VoxHumana (`shiny`). To add
+3.4.5 to a server whose `aligner` environment has 3.3.9:
+
+```bash
+conda create -n aligner-3.4.5 -c conda-forge montreal-forced-aligner=3.4.5 -y
+```
+
+It shows up the next time someone loads the page, with no restart or new models needed (versions
+share the models in `~/Documents/MFA`). The default is `PREFERRED_MFA_VERSION` in
+`pipeline/mfa_versions.py`, or the newest version installed if that one isn't. Don't remove or
+upgrade the environment with 3.3.9: people need it to match results from before 3.4.5.
 
 ### Recommended: run the setup script
 
@@ -533,6 +548,8 @@ requiring manual action. Common cases:
   conda run -n aligner mfa model download acoustic <model_name>
   conda run -n aligner mfa model download dictionary <model_name>
   ```
+
+- **New version of MFA**: create a conda environment for it (see section 3).
 
 - **New Whisper model size added as a user option**: pre-download it so the
   first user doesn't wait:
