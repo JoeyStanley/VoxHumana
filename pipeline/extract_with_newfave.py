@@ -5,23 +5,30 @@ import warnings
 import yaml
 import tgt
 from new_fave import fave_audio_textgrid, write_data
+from new_fave.measurements.reference import ReferenceValues
 
 from pipeline.combine_preliquid_sequences import combine_preliquid_sequences
 from pipeline.errors import UserFacingError
+from pipeline.newfave_settings import (
+    fasttrack_floor_ms, fasttrack_overrides, shortest_vowel_ms,
+)
 from pipeline.tier_selection import extract_word_phone_tiers
 
 RESOURCES_DIR = Path(__file__).parent / "resources"
 PRELIQUID_RECODE_RULES = str(RESOURCES_DIR / "en_preliquid_recode.yml")
+# Used in place of new-fave's cmu2labov and cmu2phila, whose word lists are in
+# capitals and never match MFA's lowercase words.
+LABOV_RECODE_RULES = str(RESOURCES_DIR / "en_labov_recode.yml")
+PHILA_RECODE_RULES = str(RESOURCES_DIR / "en_phila_recode.yml")
 
 # Per-language defaults for new-fave's vowel-identification and recoding
-# settings. English uses new-fave's built-in CMU/Labov resources, which
-# only recognize CMU ARPABET phone labels (e.g. "AY1"). Other MFA acoustic
-# models produce different phone sets, so they need their own labelset
-# parser (a regex-based rule for identifying which phones are vowels) and
-# a no-op recode scheme.
+# settings. English uses new-fave's CMU/Labov resources, which only recognize
+# CMU ARPABET phone labels (e.g. "AY1"). Other MFA acoustic models produce
+# different phone sets, so they need their own labelset parser (a regex-based
+# rule for identifying which phones are vowels) and a no-op recode scheme.
 LANGUAGE_DEFAULTS = {
     "en": {
-        "recode_rules": "cmu2labov",
+        "recode_rules": LABOV_RECODE_RULES,
         "labelset_parser": "cmu_parser",
         "point_heuristic": "fave",
     },
@@ -48,26 +55,48 @@ LANGUAGE_DEFAULTS = {
 }
 
 
-def fasttrack_min_duration(min_vowel_duration_ms):
+def newfave_options(config):
     """
-    FastTrack's min_duration (in seconds) that keeps every vowel at least
-    min_vowel_duration_ms long.
+    Work out how new-fave will be called for a job's config: language defaults,
+    then the user's choices on top.
 
-    FastTrack measures a vowel only if its duration is strictly greater than
-    min_duration. MFA boundaries sit on a 10 ms grid, so many vowels are
-    exactly a round number of ms long, and floating-point error in end - start
-    puts each one a hair above or below that value -- passing the requested
-    value straight through would keep or drop those vowels at random. Half a
-    millisecond below it keeps all of them, and is still far below the 10 ms
-    spacing between possible MFA durations.
+    extract_with_newfave() runs this and the processing log reports it. With
+    nothing changed on the form, the call is new-fave's own Python defaults
+    plus the language preset and vowel_place, which is on.
     """
-    return round((min_vowel_duration_ms - 0.5) / 1000, 4)
-
-
-# Vowels shorter than this can't be measured whatever the minimum-duration
-# setting: FastTrack's intensity analysis needs 64 ms of sound and only gets
-# the vowel plus 25 ms of padding (see min_vowel_duration_ms below).
-FASTTRACK_FLOOR_MS = 39
+    language = config.get("language", "en")
+    defaults = LANGUAGE_DEFAULTS.get(language, LANGUAGE_DEFAULTS["en"])
+    # Only meaningful for English (CMU ARPABET stress-digit labels) -- silently
+    # ignored for any other language rather than erroring, mirroring how an
+    # unsupported acoustic model silently disables the whole formants step
+    # elsewhere in the pipeline (see web/app.py's create_job()).
+    combine_preliquid = bool(config.get("combine_preliquid")) and language == "en"
+    recode_rules = config.get("recode_rules")
+    if recode_rules == "cmu2phila":
+        recode_rules = PHILA_RECODE_RULES
+    return {
+        "language": language,
+        "combine_preliquid": combine_preliquid,
+        "speakers": config.get("speakers") or "all",
+        # With combine_preliquid on, the default becomes a variant of cmu2labov
+        # that gives every combined vowel+liquid label its own Labov-style
+        # code: vowel code + capitalized liquid letter ("UHL1" -> "uL"). None
+        # reuse a cmu2labov code: its lowercase r-colored codes (iyr, eyr, ahr,
+        # owr, uwr) mean a vowel measured alone before a separate R, a
+        # different span than a merged token, so the two would be
+        # indistinguishable by label. An explicit choice takes precedence.
+        "recode_rules": recode_rules or (
+            PRELIQUID_RECODE_RULES if combine_preliquid else defaults["recode_rules"]
+        ),
+        "add_rules": config.get("add_rules"),
+        "labelset_parser": config.get("labelset_parser") or defaults["labelset_parser"],
+        "point_heuristic": config.get("point_heuristic") or defaults["point_heuristic"],
+        "vowel_place_config": "default" if config.get("vowel_place", True) else None,
+        "f1_cutoff": config.get("f1_cutoff"),
+        "f2_cutoff": config.get("f2_cutoff"),
+        "no_optimize": bool(config.get("no_optimize")),
+        "outputs": config.get("outputs"),  # None: all of them
+    }
 
 
 def _vowel_label_pattern(labelset_parser):
@@ -90,13 +119,14 @@ def _vowel_label_pattern(labelset_parser):
     return None
 
 
-def _no_measurable_vowels_message(textgrid_path, labelset_parser, min_vowel_duration_ms):
+def _no_measurable_vowels_message(textgrid_path, labelset_parser, config):
     """Explain a new-fave failure caused by having no vowel long enough to measure.
 
     Only called after new-fave has already failed, to tell the user why when
     the reason is one they can understand. Returns None when some vowel was
     long enough, since then the failure was something else.
     """
+    min_vowel_duration_ms = config.get("min_vowel_duration_ms")
     pattern = _vowel_label_pattern(labelset_parser)
     if pattern is None:
         return None
@@ -113,12 +143,13 @@ def _no_measurable_vowels_message(textgrid_path, labelset_parser, min_vowel_dura
     # By default new-fave measures vowels longer than 50 ms, and about half of
     # those exactly 50 ms long; a user setting keeps every vowel at least that
     # long. Either way nothing under the FastTrack floor can be measured.
+    floor = fasttrack_floor_ms(config)
     if min_vowel_duration_ms is None:
-        measurable = [d for d in durations if d > 50.5 and d >= FASTTRACK_FLOOR_MS]
+        measurable = [d for d in durations if d > 50.5 and d >= floor]
         rule = "new-fave only measures vowels longer than 50 ms"
     else:
         measurable = [d for d in durations
-                      if d >= min_vowel_duration_ms - 0.5 and d >= FASTTRACK_FLOOR_MS]
+                      if d >= min_vowel_duration_ms - 0.5 and d >= floor]
         rule = f"your Minimum vowel duration setting is {min_vowel_duration_ms} ms"
     if measurable:
         return None
@@ -131,9 +162,10 @@ def _no_measurable_vowels_message(textgrid_path, labelset_parser, min_vowel_dura
                  f"{longest} ms")
     message = (f"{found}, and {rule}, so there was nothing for new-fave to measure. "
                "This usually means a very short recording or one with very little speech.")
-    if min_vowel_duration_ms is None or min_vowel_duration_ms > 40:
+    lowest = shortest_vowel_ms(config)
+    if lowest < 50 and (min_vowel_duration_ms is None or min_vowel_duration_ms > lowest):
         message += (" You can lower the Minimum vowel duration (in the formant step's "
-                    "Advanced options) to as little as 40 ms; vowels shorter than that "
+                    f"Advanced options) to as little as {lowest} ms; vowels shorter than that "
                     "can't be measured.")
     return message
 
@@ -153,19 +185,36 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
                                  labelset_parser / point_heuristic defaults,
                                  default "en". See LANGUAGE_DEFAULTS.
         speakers (str):         Speaker selection, default "all"
-        recode_rules (str):     Label recoding scheme, default from LANGUAGE_DEFAULTS
+        recode_rules (str):     Label recoding scheme: "norecode", "cmu2phila"
+                                 (which uses PHILA_RECODE_RULES), or a file.
+                                 Default from LANGUAGE_DEFAULTS
+        add_rules (str):        File of recoding rules to try before recode_rules
         labelset_parser (str):  Phonetic label parser, default from LANGUAGE_DEFAULTS
-        point_heuristic (str):  Measurement point method, default from LANGUAGE_DEFAULTS
-        ft_config (str):        FastTrack configuration, default "default"
+        point_heuristic (str):  Measurement point rules: "fave" or a file. Default
+                                 from LANGUAGE_DEFAULTS
+        vowel_place (bool):     Steer front vowels toward higher formant ceilings and
+                                 back vowels toward lower ones. Default True, as on
+                                 new-fave's command line (its Python function has it
+                                 off, and so did VoxHumana through 0.19.0).
+        f1_cutoff, f2_cutoff (int): Reject candidates whose average F1/F2 is higher
+                                 (Hz). Default None: no limit.
+        no_optimize (bool):     Skip new-fave's comparison against the speaker's
+                                 other vowels. Default False.
+        reference (dict):       Reference values from other recordings, as returned
+                                 by newfave_settings.save_reference_files().
+        outputs (list):         Which files to write (newfave_settings.OUTPUT_FILES).
+                                 Default None: all of them.
+        lowest_ceiling, formant_ceiling, ceiling_steps, num_formants,
+        smoothing_order, time_step_ms, window_length_ms:
+                                 FastTrack settings; None keeps new-fave's own. See
+                                 newfave_settings.fasttrack_overrides().
         min_vowel_duration_ms (int): Measure only vowels at least this many ms
                                  long. Default None, which leaves new-fave's
                                  own cutoff in place (strictly longer than
-                                 50 ms). See fasttrack_min_duration(). Values
-                                 under 40 gain nothing: FastTrack fails on
-                                 (and drops) vowels shorter than ~39 ms
-                                 anyway, since its intensity analysis needs
-                                 64 ms of sound and only gets the vowel plus
-                                 25 ms of padding.
+                                 50 ms). See newfave_settings, both for how it
+                                 becomes FastTrack's min_duration and for why
+                                 values under 40 gain nothing at the default
+                                 window length.
         combine_preliquid (bool): Merge word-internal vowel+liquid (L/R) phone
                                  intervals into a single combined interval
                                  before extraction (e.g. "UH1"+"L" -> "UHL1"),
@@ -203,8 +252,7 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
     if config is None:
         config = {}
 
-    language = config.get("language", "en")
-    lang_defaults = LANGUAGE_DEFAULTS.get(language, LANGUAGE_DEFAULTS["en"])
+    options = newfave_options(config)
 
     audio_path = Path(audio_path)
     mfa_output_dir = Path(mfa_output_dir)
@@ -252,11 +300,7 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
     output_dir = job_dir / "newfave_output"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Only meaningful for English (CMU ARPABET stress-digit labels) -- silently
-    # ignored for any other language rather than erroring, mirroring how an
-    # unsupported acoustic model silently disables the whole formants step
-    # elsewhere in the pipeline (see web/app.py's create_job()).
-    combine_preliquid = bool(config.get("combine_preliquid", False)) and language == "en"
+    combine_preliquid = options["combine_preliquid"]
     extraction_textgrid_path = textgrid_path
     preliquid_textgrid_path = None
     if combine_preliquid:
@@ -288,57 +332,39 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
             output_path=extraction_textgrid_path,
         )
 
-    formant_ceiling = config.get("formant_ceiling", None)
-    num_formants = config.get("num_formants", None)
-    min_vowel_duration_ms = config.get("min_vowel_duration_ms", None)
-    include_overlaps = config.get("include_overlaps", True)
-
     ft_config = "default"
-    if formant_ceiling is not None or num_formants is not None or min_vowel_duration_ms is not None:
-        override = {}
-        if formant_ceiling is not None:
-            override["max_max_formant"] = formant_ceiling
-        if num_formants is not None:
-            override["n_formants"] = num_formants
-        if min_vowel_duration_ms is not None:
-            override["min_duration"] = fasttrack_min_duration(min_vowel_duration_ms)
+    if overrides := fasttrack_overrides(config):
         ft_config_path = output_dir / "ft_config.yml"
-        ft_config_path.write_text(yaml.dump(override))
+        ft_config_path.write_text(yaml.dump(overrides))
         ft_config = str(ft_config_path)
-
-    # When combine_preliquid is active, the default recode scheme switches to
-    # a variant of cmu2labov (see pipeline/resources/en_preliquid_recode.yml)
-    # that gives every combined vowel+liquid label its own new Labov-style
-    # code: vowel code + capitalized liquid letter -- "L" for vowel+L
-    # (cmu2labov has no category for these at all), "R" for vowel+R. None of
-    # these reuse an existing cmu2labov code -- cmu2labov's own lowercase r-colored codes
-    # (iyr, eyr, ahr, owr, uwr) mean a vowel measured alone but recoded for a
-    # separate, following R, a different span than a merged token, so
-    # reusing them would make two differently-measured token types
-    # indistinguishable by label alone. This keeps the output in one
-    # consistent notation system whether or not this option is on, rather
-    # than switching to raw ARPABET. An explicit recode_rules override in
-    # config still takes precedence.
-    recode_rules_default = (
-        PRELIQUID_RECODE_RULES if combine_preliquid else lang_defaults["recode_rules"]
-    )
 
     # fave_audio_textgrid() catches its own exceptions and returns None on
     # failure (e.g. a corrupt or mislabeled audio file), warning instead of
     # raising. Capture that warning so a None result produces a clear error
     # here instead of a confusing AttributeError inside write_data().
-    labelset_parser = config.get("labelset_parser", lang_defaults["labelset_parser"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        extra = {}
+        if options["f1_cutoff"] is not None:
+            extra["f1_cutoff"] = options["f1_cutoff"]
+        if options["f2_cutoff"] is not None:
+            extra["f2_cutoff"] = options["f2_cutoff"]
+        if reference := config.get("reference"):
+            extra["reference_values"] = ReferenceValues(
+                **{f"{reference['kind']}_corpus": reference["dir"]}
+            )
         speakers = fave_audio_textgrid(
             audio_path,
             extraction_textgrid_path,
-            speakers=config.get("speakers", "all"),
-            recode_rules=config.get("recode_rules", recode_rules_default),
-            labelset_parser=labelset_parser,
-            point_heuristic=config.get("point_heuristic", lang_defaults["point_heuristic"]),
+            speakers=options["speakers"],
+            recode_rules=options["recode_rules"],
+            add_rules=options["add_rules"],
+            labelset_parser=options["labelset_parser"],
+            point_heuristic=options["point_heuristic"],
+            vowel_place_config=options["vowel_place_config"],
+            no_optimize=options["no_optimize"],
             ft_config=ft_config,
-            include_overlaps=include_overlaps,
+            **extra,
         )
 
     # If new-fave failed because no vowel was long enough to measure (or
@@ -348,7 +374,7 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
     if speakers is None:
         try:
             no_vowels_message = _no_measurable_vowels_message(
-                extraction_textgrid_path, labelset_parser, min_vowel_duration_ms)
+                extraction_textgrid_path, options["labelset_parser"], config)
         except Exception:
             pass  # the explanation is best-effort; fall through to the generic error
 
@@ -364,6 +390,6 @@ def extract_with_newfave(audio_path, mfa_output_dir, job_dir, config=None):
         detail = "; ".join(str(w.message) for w in caught) or "no further detail was reported by new-fave"
         raise RuntimeError(f"new-fave failed to process {audio_path.name}: {detail}")
 
-    write_data(speakers, destination=str(output_dir))
+    write_data(speakers, destination=str(output_dir), which=options["outputs"] or "all")
 
     return output_dir

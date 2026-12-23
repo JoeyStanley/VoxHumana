@@ -32,7 +32,8 @@ example, you can lower it to 5500 Hz for a corpus of lower-pitched voices, where
 ceilings tend to merge neighboring formants (such as F1 and F2 in back vowels) into one.
 
 Note: this is the *maximum* ceiling FastTrack will try. Lowering it narrows the search range.
-The lowest candidate stays fixed at 3000 Hz, so keep this value well above that.
+The lowest candidate is 3000 Hz unless you change it under "FastTrack analysis" in the Advanced
+options, so keep this value well above that.
 
 ### Number of formants
 
@@ -58,44 +59,61 @@ new-fave ships its own settings that replace them:
 | Candidate ceilings | 4000–7000 Hz, 20 steps | 3000–10000 Hz, 40 steps |
 | Number of formants | 4 | 3 |
 
-VoxHumana uses new-fave's settings unless you fill in the fields above. If you set only one of
-the two, the other keeps new-fave's default.
+VoxHumana uses new-fave's settings unless you fill in a field here or in the Advanced options.
+Any field you leave blank keeps new-fave's default.
 
-### Minimum vowel duration (Advanced)
+### Vowel labels (Advanced)
 
-By default, new-fave only measures vowels whose aligned interval is longer than 50 ms. Shorter
-vowels get no row in `_points.csv` or `_tracks.csv`. This is a FastTrack default that new-fave
-keeps, not a filter VoxHumana adds, and classic FAVE-extract uses the same 50 ms minimum. Short
-vowels are common in running speech, especially in frequent words like *good*, *too*, or *people*
-and in unstressed syllables, so expect some tokens to be missing for this reason, more so in
-conversation than in a reading passage.
+new-fave relabels MFA's vowels before measuring them. The label ends up in the `label` column of
+the output, and it also matters for the measurements: new-fave compares each vowel with the
+speaker's others that have the same label, and FAVE's measurement-point rules go by label too.
 
-MFA places boundaries on a 10 ms grid, so many vowels are exactly 50 ms long. The test is
-"longer than 50 ms," so in principle those are all skipped. In practice, tiny rounding errors
-when the start time is subtracted from the end time put some of them just above 50 ms and some
-just below, so roughly half of the exactly-50-ms vowels are measured and half aren't, more or
-less at random.
+- **Labov-style classes (default for English):** labels like `iy`, `ay0`, and `owF`, which split
+  some vowels by context. Words like *father*, *spa*, *calm*, *taco*, and *Utah* get `ah`, apart
+  from the `o` in *cot*. Previous versions of VoxHumana, through 0.19.0, labeled them `o` too.
+- **Philadelphia classes (English only):** new-fave's rules for Philadelphia English. Most labels
+  are the same as the Labov-style ones. The main difference is that short-a is split into tense
+  `aeh` (*mad*, *ham*), lax `ae` (*sad*, *cat*), and `aeBR` for words and contexts kept apart from
+  both (*and*, *math*, *pal*). *Few* and *dew* get `iw`, and the vowel in *cup* is written `uh`
+  instead of `ʌ`. This can't be combined with "Treat vowels and following liquids as single units."
+- **MFA's own labels:** no relabeling, so English vowels stay `IY1`, `AY1`, and so on. This is
+  the default for the other languages. FAVE's measurement-point rules don't recognize these
+  labels, so every vowel is then measured 1/3 of the way through.
+- **My rules first, then the default:** upload your own rules. They're tried before the default
+  ones, and the first rule that matches a vowel is used, so you only need to write the exceptions.
+- **Only my rules:** your file replaces the default rules. A vowel that none of your rules match
+  keeps MFA's label.
 
-To change the cutoff, enter a number of milliseconds in this field. VoxHumana then measures every
-vowel at least that long, including the ones exactly that long, so entering 50 keeps all the
-50 ms vowels that the default drops at random, and 40 adds the 40 ms vowels as well. You can also
-raise it (to 70 or 100, say) if you only want longer vowels. The value goes into the run's
-`ft_config.yml` as FastTrack's `min_duration`, set half a millisecond below your number, since
-FastTrack keeps only vowels strictly longer than `min_duration`.
+Capitalization doesn't matter for words. new-fave's own word lists are in capitals, which never
+match MFA's lowercase words, so VoxHumana uses copies of its rules that ignore case. They're in
+`pipeline/resources/` in VoxHumana's GitHub repository, as `en_labov_recode.yml` and
+`en_phila_recode.yml`.
 
-40 ms is the lowest value accepted. FastTrack measures intensity over each vowel plus 25 ms of
-surrounding audio, and that measurement needs at least 64 ms of sound, so any vowel shorter than
-about 39 ms fails and is dropped whatever this setting says. With MFA's 10 ms grid, that means
-30 ms vowels can't be measured with new-fave at all. Even at 40 ms, measurements are less
-reliable than for longer vowels: there are fewer analysis frames to work with, and MFA's
-boundaries are only accurate to about 10 ms, a quarter of a 40 ms vowel.
+A rules file is a `.yml` file in
+[fave-recode](https://forced-alignment-and-vowel-extraction.github.io/fave-recode/) format. This
+one gives short-a before a nasal its own label:
 
-### Include vowels during overlapping speech (Advanced)
+```yaml
+- rule: short-a before nasals
+  conditions:
+    - attribute: label
+      relation: rematches
+      set: "AE"
+    - attribute: fol.label
+      relation: in
+      set: [M, N, NG]
+  return: aeN
+```
 
-When unchecked, vowels that occur while another speaker is talking are excluded from
-measurement. Overlapping speech can produce unreliable results. For a typical fieldwork 
-interview with frequent backchanneling from the interviewer, unchecking this may improve 
-data quality. Leave it checked if the recording is a monologue or if you want the most data.
+To write a rule about particular words, use the attribute `inword.label`. VoxHumana ignores
+capitalization there, so `mad` and `MAD` work the same. Phone labels like `AE1` still have to match
+exactly.
+
+VoxHumana checks the file when you submit it and tells you which rule has a problem. For safety,
+`return` can only be a plain label (or `{label}`, the original one), and very complex regular
+expressions are refused. Your rules are saved in the download under `newfave_settings/`, as
+VoxHumana ran them: conditions about words are rewritten there as regular expressions starting with
+`(?i)`, which is what makes them ignore case.
 
 ### Treat vowels and following liquids as single units (Advanced, English only)
 
@@ -163,6 +181,122 @@ onset liquid) using phone and word boundaries alone — both look like "vowel, l
 within the same word. Turning this off excludes both alike; leaving it on includes both alike.
 Choose based on which kind of error matters less for your analysis, or plan to filter specific
 words afterward.
+
+### Where in the vowel to measure (Advanced)
+
+`_points.csv` has one measurement per vowel, taken at one moment. This setting chooses that moment.
+It doesn't affect the trajectories in `_tracks.csv`.
+
+- **FAVE's rules (default for English):** 1/3 of the way through most vowels. *ay*, *ay0*, *ey*,
+  and *eyF* are measured where F1 is highest, and *aw*, *ow*, and *owF* halfway to that point.
+  *Tuw* is measured at its start. These names are Labov-style labels, so the exceptions only apply
+  with labels that include them. For other languages the default is 1/3 for every vowel.
+- **The same point in every vowel:** a percentage of the vowel's duration. 50 is the midpoint.
+- **My own rules:** a `.yml` file in new-fave's format, with a default and any exceptions by label:
+
+```yaml
+default:
+  prop_time: "1/2"
+specifics:
+  - label: ay
+    prop_time: f1.max.prop_time
+```
+
+The `point_heuristic` column in the output says which rule was used.
+
+### Choosing the best measurement (Advanced)
+
+FastTrack measures each vowel with many different ceilings, and new-fave has to pick one. It starts
+with the smoothest result for each vowel, then compares each vowel with the speaker's others and
+revises choices that look out of place. These settings change how it picks.
+
+- **Use what's expected of front and back vowels (on by default).** Front vowels are nudged toward
+  higher ceilings and back vowels toward lower ones, as new-fave's own command line does.
+  **Previous versions of VoxHumana (0.19.0 and earlier) had this off**, so the same recording can
+  give different results now. In our tests most vowels changed by less than 10 Hz, and the largest
+  changes corrected mistracked vowels, such as an F2 of 546 Hz in *three* that became 1989 Hz.
+  Uncheck it to measure the way earlier versions did, and use one setting for all the recordings
+  in a study. (In English, the new `ah` label can still move a few vowels slightly, since vowels
+  are compared with others that share their label.) It works from English-style labels (`iy`, `e`,
+  `ae`, `uw`, `o`, and so on), so in other languages, or with your own labels, it only affects
+  vowels whose labels happen to match.
+- **Skip the comparison with the speaker's other vowels.** Keeps FastTrack's first choice for each
+  vowel. This is mostly useful for seeing what the comparison does, or for a recording with very
+  few vowels. The front and back setting and the F1 and F2 limits are part of the comparison, so
+  they're turned off too.
+- **Highest F1 and F2 to accept.** Rules out any ceiling that puts the vowel's average F1 or F2
+  above the limit. Leave them blank for no limit. new-fave's command line uses 1500 and 3500 Hz. If
+  a limit is so low that it rules out every ceiling, new-fave can't choose sensibly and the
+  measurement will be wrong, so stay well above the highest value you expect from this speaker.
+- **Reference values from other recordings.** Upload new-fave output from other recordings and
+  new-fave uses it as a guide to what each vowel should look like in its first rounds of comparison.
+  This can help when a recording is short. Use speakers whose formants are similar, since the values
+  are compared as they are, without adjusting for vocal tract length.
+
+For reference values, upload one or more `_logparam.csv` files, or `_param.csv` files, but not both.
+Labels have to match, so they should come from runs with the same language and vowel labels. A vowel
+needs at least 10 tokens across your files to be used; more is better. The processing log lists
+which vowels were covered. They only work with 3 formants. `_points.csv` files aren't accepted,
+because new-fave 1.3.0 puts their bandwidths on a different scale from the measurements it compares
+them with. Reference files are deleted from the server when the job finishes and aren't in your
+download.
+
+### FastTrack analysis (Advanced)
+
+These control how each vowel is analyzed. Most people can leave them all blank.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Lowest formant ceiling | 3000 Hz | The lowest ceiling to try. With "Formant ceiling," this sets the search range. |
+| Number of ceilings to try | 40 | How many evenly spaced ceilings to try in that range. More is finer but slower. |
+| Smoothing order | 5 | How closely the smoothed track follows the raw one. Higher follows faster movement, and more of the noise. |
+| Time step | 2 ms | The time between measurements in a track. |
+| Window length | 25 ms | How much audio goes into each measurement. Shorter follows fast changes better, and longer is steadier. |
+
+A longer window, a longer time step, or a higher smoothing order all need longer vowels to work
+with, and so does a very short window. If your settings can't handle vowels as short as the minimum
+duration, the form says what minimum they need.
+
+### Minimum vowel duration (Advanced)
+
+By default, new-fave only measures vowels whose aligned interval is longer than 50 ms. Shorter
+vowels get no row in `_points.csv` or `_tracks.csv`. This is a FastTrack default that new-fave
+keeps, not a filter VoxHumana adds, and classic FAVE-extract uses the same 50 ms minimum. Short
+vowels are common in running speech, especially in frequent words like *good*, *too*, or *people*
+and in unstressed syllables, so expect some tokens to be missing for this reason, more so in
+conversation than in a reading passage.
+
+MFA places boundaries on a 10 ms grid, so many vowels are exactly 50 ms long. The test is
+"longer than 50 ms," so in principle those are all skipped. In practice, tiny rounding errors
+when the start time is subtracted from the end time put some of them just above 50 ms and some
+just below, so roughly half of the exactly-50-ms vowels are measured and half aren't, more or
+less at random.
+
+To change the cutoff, enter a number of milliseconds in this field. VoxHumana then measures every
+vowel at least that long, including the ones exactly that long, so entering 50 keeps all the
+50 ms vowels that the default drops at random, and 40 adds the 40 ms vowels as well. You can also
+raise it (to 70 or 100, say) if you only want longer vowels. The value goes into the run's
+`ft_config.yml` as FastTrack's `min_duration`, set half a millisecond below your number, since
+FastTrack keeps only vowels strictly longer than `min_duration`.
+
+With the default FastTrack settings, 40 ms is the lowest value accepted. FastTrack measures
+intensity over each vowel plus 25 ms of surrounding audio (the window length), and that measurement
+needs at least 64 ms of sound, so any vowel shorter than about 39 ms fails and is dropped whatever
+this setting says. With MFA's 10 ms grid, that means
+30 ms vowels can't be measured with new-fave at all. Even at 40 ms, measurements are less
+reliable than for longer vowels: there are fewer analysis frames to work with, and MFA's
+boundaries are only accurate to about 10 ms, a quarter of a 40 ms vowel.
+
+### Output files (Advanced)
+
+Uncheck any files you don't need. At least one has to stay checked.
+
+- **Points** (`_points.csv`): one row per vowel, measured at a single point.
+- **Tracks** (`_tracks.csv`): the smoothed formants over the whole vowel.
+- **DCT coefficients** (`_param.csv` in Hz, `_logparam.csv` in log Hz): a few numbers per formant
+  that describe the shape of each track. Keep one of these if you might use this recording as
+  reference values later.
+- **TextGrid** (`_recoded.TextGrid`): the aligned TextGrid with the new vowel labels.
 
 ### FAVE-extract (legacy, DARLA-style)
 

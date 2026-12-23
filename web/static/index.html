@@ -292,31 +292,35 @@
             <div class="grid-2">
               <div class="field">
                 <label for="formant-ceiling">Formant ceiling (Hz) <span style="font-weight:normal">(optional)</span></label>
-                <input type="text" id="formant-ceiling" name="formant_ceiling" placeholder="Default: 10000">
+                <input type="text" id="formant-ceiling" name="formant_ceiling" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 10000" data-label="Formant ceiling" data-unit="Hz" data-min="2500" data-max="15000">
               </div>
               <div class="field">
                 <label for="num-formants">Number of formants <span style="font-weight:normal">(optional)</span></label>
-                <input type="text" id="num-formants" name="num_formants" placeholder="Default: 3">
+                <input type="text" id="num-formants" name="num_formants" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 3" data-label="Number of formants" data-unit="" data-min="2" data-max="5">
               </div>
             </div>
             <div class="adv-toggle" id="adv-toggle-formants" onclick="toggleAdvanced('formants')" style="margin-top:12px">
               <span class="chevron">▸</span> Advanced options
             </div>
             <div class="adv-panel" id="adv-panel-formants">
-              <div class="grid-2">
-                <div class="field">
-                  <label for="min-vowel-duration">Minimum vowel duration (ms) <span style="font-weight:normal">(optional)</span></label>
-                  <input type="text" id="min-vowel-duration" name="min_vowel_duration_ms" inputmode="numeric" placeholder="Default: 50" oninput="document.getElementById('min-vowel-duration-status').style.display = 'none'">
+              <h4 class="adv-label adv-group">Vowel labels</h4>
+              <div class="field">
+                <select id="recode-rules" name="recode_rules" aria-label="Vowel labels" onchange="onRecodeRulesChange()">
+                  <option value="default">Labov-style classes, like iy and ay0 (default)</option>
+                  <option value="cmu2phila">Philadelphia classes, like aeh (tense short-a) and iw</option>
+                  <option value="norecode">MFA's own labels, like IY1 and AY1</option>
+                  <option value="add">My rules first, then the default</option>
+                  <option value="replace">Only my rules</option>
+                </select>
+              </div>
+              <div id="recode-file-fields" style="display:none; margin-top:8px">
+                <input type="file" id="recode-file-input" accept=".yml,.yaml" hidden>
+                <div class="upload-zone" id="recode-file-drop-zone" style="padding:16px">
+                  <div class="upload-primary" id="recode-file-drop-primary" style="font-size:12px">Drop recoding rules here or click to browse</div>
+                  <div class="upload-secondary" id="recode-file-drop-secondary">.yml file in fave-recode format (see Help)</div>
+                  <div class="upload-filename" id="recode-file-drop-filename" style="display:none"></div>
                 </div>
               </div>
-              <p class="adv-coming-soon" style="margin: 2px 0 0">Vowels shorter than this aren't measured. Enter a number to measure every vowel at least that long. 40 is the lowest possible; vowels shorter than that are too short for FastTrack to analyze. If left blank, new-fave's default skips vowels under 50 ms and about half of those exactly 50 ms long.</p>
-              <p class="adv-coming-soon" id="min-vowel-duration-status" style="display:none; margin: 4px 0 0; color:#7a3a20;">Enter a whole number of milliseconds from 40 to 1000, or leave it blank.</p>
-
-              <div class="field-check" style="margin-top:10px">
-                <input type="checkbox" id="include-overlaps" name="include_overlaps" checked>
-                <label for="include-overlaps">Include vowels during overlapping speech</label>
-              </div>
-              <p class="adv-coming-soon" style="margin: 2px 0 0 22px">When unchecked, vowels that occur while another speaker is talking are excluded from measurement.</p>
 
               <div class="field-check" style="margin-top:10px">
                 <input type="checkbox" id="combine-preliquid" name="combine_preliquid" onchange="onCombinePreliquidChange()">
@@ -331,6 +335,100 @@
                   <label for="include-intervocalic">Include intervocalic liquids</label>
                 </div>
                 <p class="adv-coming-soon" style="margin: 2px 0 0 22px">When checked (default), a liquid is combined with the previous vowel even if it's followed by another vowel in the same word — e.g. the "L" in <em>yellow</em>, or in <em>fuller</em>/<em>pooling</em> where a vowel-initial suffix follows what's really a coda liquid. When unchecked, only word-final or preconsonantal liquids are combined (as in <em>pull</em> or <em>world</em>) — but this also excludes cases like <em>fuller</em>/<em>pooling</em> that arguably should still count, since there's no way to tell those apart from true onset liquids like the one in <em>yellow</em> using phone adjacency alone.</p>
+              </div>
+
+              <h4 class="adv-label adv-group">Where in the vowel to measure</h4>
+              <div class="field">
+                <select id="point-rule" name="point_rule" aria-label="Where in the vowel to measure" onchange="onPointRuleChange()">
+                  <option value="default">FAVE's rules: usually 1/3 of the way through (default)</option>
+                  <option value="percent">The same point in every vowel</option>
+                  <option value="custom">My own rules</option>
+                </select>
+              </div>
+              <div id="point-percent-fields" class="grid-2" style="display:none; margin-top:8px">
+                <div class="field">
+                  <label for="point-percent">Measurement point (%)</label>
+                  <input type="text" id="point-percent" name="point_percent" class="newfave-number" inputmode="decimal" autocomplete="off" placeholder="For example, 50" data-label="Measurement point" data-unit="%" data-min="0" data-max="100" data-decimal>
+                </div>
+              </div>
+              <div id="point-file-fields" style="display:none; margin-top:8px">
+                <input type="file" id="point-file-input" accept=".yml,.yaml" hidden>
+                <div class="upload-zone" id="point-file-drop-zone" style="padding:16px">
+                  <div class="upload-primary" id="point-file-drop-primary" style="font-size:12px">Drop measurement-point rules here or click to browse</div>
+                  <div class="upload-secondary" id="point-file-drop-secondary">.yml file in new-fave format (see Help)</div>
+                  <div class="upload-filename" id="point-file-drop-filename" style="display:none"></div>
+                </div>
+              </div>
+              <p class="adv-coming-soon" style="margin: 4px 0 0">This sets the one point per vowel in <em>_points.csv</em>. It doesn't change the trajectories in <em>_tracks.csv</em>.</p>
+
+              <h4 class="adv-label adv-group">Choosing the best measurement</h4>
+              <div class="field-check">
+                <input type="checkbox" id="vowel-place" name="vowel_place" checked>
+                <label for="vowel-place">Use what's expected of front and back vowels</label>
+              </div>
+              <p class="adv-coming-soon" style="margin: 2px 0 0 22px">Favors higher formant ceilings for front vowels and lower ones for back vowels, as new-fave's own command line does. Previous versions of VoxHumana had this option off.</p>
+              <div class="field-check" style="margin-top:10px">
+                <input type="checkbox" id="no-optimize" name="no_optimize" onchange="onNoOptimizeChange()">
+                <label for="no-optimize">Skip the comparison with the speaker's other vowels</label>
+              </div>
+              <p class="adv-coming-soon" style="margin: 2px 0 0 22px">Keeps FastTrack's first choice for each vowel instead of refining it. Expect more mistracked vowels.</p>
+              <div class="grid-2" id="cutoff-fields" style="margin-top:12px">
+                <div class="field">
+                  <label for="f1-cutoff">Highest F1 to accept (Hz)</label>
+                  <input type="text" id="f1-cutoff" name="f1_cutoff" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="No limit" data-label="Highest F1 to accept" data-unit="Hz" data-min="800" data-max="3000">
+                </div>
+                <div class="field">
+                  <label for="f2-cutoff">Highest F2 to accept (Hz)</label>
+                  <input type="text" id="f2-cutoff" name="f2_cutoff" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="No limit" data-label="Highest F2 to accept" data-unit="Hz" data-min="2000" data-max="6000">
+                </div>
+              </div>
+              <div class="field" style="margin-top:12px">
+                <label for="reference-files-input">Reference values from other recordings <span style="font-weight:normal">(optional)</span></label>
+                <input type="file" id="reference-files-input" accept=".csv" multiple hidden>
+                <div class="upload-zone" id="reference-files-drop-zone" style="padding:16px">
+                  <div class="upload-primary" id="reference-files-drop-primary" style="font-size:12px">Drop new-fave output files here or click to browse</div>
+                  <div class="upload-secondary" id="reference-files-drop-secondary">One or more _logparam.csv files, or _param.csv files</div>
+                  <div class="upload-filename" id="reference-files-drop-filename" style="display:none"></div>
+                </div>
+                <button type="button" class="link-btn" id="reference-files-clear" style="display:none" onclick="referencePicker.clear()">Remove reference files</button>
+              </div>
+
+              <h4 class="adv-label adv-group">FastTrack analysis</h4>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="lowest-ceiling">Lowest formant ceiling (Hz)</label>
+                  <input type="text" id="lowest-ceiling" name="lowest_ceiling" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 3000" data-label="Lowest formant ceiling" data-unit="Hz" data-min="2000" data-max="10000">
+                </div>
+                <div class="field">
+                  <label for="ceiling-steps">Number of ceilings to try</label>
+                  <input type="text" id="ceiling-steps" name="ceiling_steps" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 40" data-label="Number of ceilings to try" data-unit="" data-min="5" data-max="100">
+                </div>
+                <div class="field">
+                  <label for="smoothing-order">Smoothing order</label>
+                  <input type="text" id="smoothing-order" name="smoothing_order" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 5" data-label="Smoothing order" data-unit="" data-min="3" data-max="10">
+                </div>
+                <div class="field">
+                  <label for="time-step">Time step (ms)</label>
+                  <input type="text" id="time-step" name="time_step_ms" class="newfave-number" inputmode="decimal" autocomplete="off" placeholder="Default: 2" data-label="Time step" data-unit="ms" data-min="1" data-max="10" data-decimal>
+                </div>
+                <div class="field">
+                  <label for="window-length">Window length (ms)</label>
+                  <input type="text" id="window-length" name="window_length_ms" class="newfave-number" inputmode="decimal" autocomplete="off" placeholder="Default: 25" data-label="Window length" data-unit="ms" data-min="10" data-max="60" data-decimal>
+                </div>
+                <div class="field">
+                  <label for="min-vowel-duration">Minimum vowel duration (ms)</label>
+                  <input type="text" id="min-vowel-duration" name="min_vowel_duration_ms" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 50" data-label="Minimum vowel duration" data-unit="ms" data-min="5" data-max="1000">
+                </div>
+              </div>
+              <p class="adv-coming-soon" style="margin: 4px 0 0">With a minimum duration, every vowel at least that long is measured; 40 is as low as it goes unless you change the other settings here. Left blank, new-fave skips vowels under 50 ms and about half of those exactly 50 ms long.</p>
+
+              <h4 class="adv-label adv-group">Output files</h4>
+              <div id="newfave-outputs">
+                <div class="field-check"><input type="checkbox" id="out-points" value="points" checked><label for="out-points">Points: one measurement per vowel</label></div>
+                <div class="field-check"><input type="checkbox" id="out-tracks" value="tracks" checked><label for="out-tracks">Tracks: formants over the whole vowel</label></div>
+                <div class="field-check"><input type="checkbox" id="out-param" value="param" checked><label for="out-param">DCT coefficients (Hz)</label></div>
+                <div class="field-check"><input type="checkbox" id="out-logparam" value="log_param" checked><label for="out-logparam">DCT coefficients (log Hz)</label></div>
+                <div class="field-check"><input type="checkbox" id="out-textgrid" value="textgrid" checked><label for="out-textgrid">TextGrid with the new vowel labels</label></div>
               </div>
             </div>
           </div>
@@ -714,6 +812,46 @@
     fn.textContent   = file.name;
     fn.style.display = 'block';
   }
+
+  // Upload zones for new-fave's settings files. Each keeps its own `files`.
+  function setupSettingsPicker(prefix, onChange = () => {}) {
+    const zone      = document.getElementById(prefix + '-drop-zone');
+    const input     = document.getElementById(prefix + '-input');
+    const primary   = document.getElementById(prefix + '-drop-primary');
+    const secondary = document.getElementById(prefix + '-drop-secondary');
+    const names     = document.getElementById(prefix + '-drop-filename');
+    const emptyText = primary.textContent;
+    const picker = {
+      zone,
+      files: [],
+      set(files) {
+        picker.files = input.multiple ? files : files.slice(0, 1);
+        const n = picker.files.length;
+        zone.classList.toggle('has-file', n > 0);
+        primary.textContent     = n > 1 ? `${n} files selected` : n ? 'File selected' : emptyText;
+        secondary.style.display = n ? 'none' : '';
+        names.style.display     = n ? 'block' : 'none';
+        names.textContent       = picker.files.slice(0, 4).map(f => f.name).join(', ') + (n > 4 ? `, and ${n - 4} more` : '');
+        clearFieldError(zone);
+        onChange(n);
+      },
+      clear() { input.value = ''; picker.set([]); },
+    };
+    zone.addEventListener('click', () => input.click());
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault(); zone.classList.remove('drag-over');
+      if (e.dataTransfer.files.length) picker.set(Array.from(e.dataTransfer.files));
+    });
+    input.addEventListener('change', () => { if (input.files.length) picker.set(Array.from(input.files)); });
+    return picker;
+  }
+  const recodePicker    = setupSettingsPicker('recode-file');
+  const pointPicker     = setupSettingsPicker('point-file');
+  const referencePicker = setupSettingsPicker('reference-files', (n) => {
+    document.getElementById('reference-files-clear').style.display = n ? '' : 'none';
+  });
 
   // The dictionary format needs literal tab characters between a word and its
   // pronunciation, but a plain <textarea> treats Tab as "move focus to the
@@ -1462,10 +1600,12 @@
       oov_mode:                   form.oov_mode.value,
       oov_merge_with_builtin:     form.oov_merge_with_builtin.checked,
       oov_custom_words:           form.oov_custom_words.value,
-      formant_ceiling:            form.formant_ceiling.value,
-      num_formants:               form.num_formants.value,
-      min_vowel_duration_ms:      form.min_vowel_duration_ms.value.trim(),
-      include_overlaps:           form.include_overlaps.checked,
+      ...Object.fromEntries(newfaveNumberFields().map(el => [el.name, el.value.trim()])),
+      recode_rules:               form.recode_rules.value,
+      point_rule:                 form.point_rule.value,
+      vowel_place:                form.vowel_place.checked,
+      no_optimize:                form.no_optimize.checked,
+      newfave_outputs:            newfaveOutputs().join(','),
       combine_preliquid:          form.combine_preliquid.checked,
       include_intervocalic:       form.include_intervocalic.checked,
       formants_engine:            form.formants_engine.value,
@@ -1494,6 +1634,23 @@
       try { localStorage.setItem(KEY, vxhSubmitterIdMemo); } catch (e) {}
     }
     return vxhSubmitterIdMemo;
+  }
+
+  // Files that belong to the settings rather than to one recording, so every
+  // job in a batch gets them too.
+  function appendSettingsFiles(data) {
+    const form = document.getElementById('vxh-form');
+    if (form.oov_mode.value === 'upload' && selectedOovDictionary) {
+      data.append('oov_dictionary', selectedOovDictionary);
+    }
+    if (!stepActive.formants || form.formants_engine.value !== 'newfave') return;
+    if (['add', 'replace'].includes(form.recode_rules.value) && recodePicker.files.length) {
+      data.append('recode_file', recodePicker.files[0]);
+    }
+    if (form.point_rule.value === 'custom' && pointPicker.files.length) {
+      data.append('point_file', pointPicker.files[0]);
+    }
+    referencePicker.files.forEach(file => data.append('reference_files', file));
   }
 
   function buildJobFormData(settings) {
@@ -1616,9 +1773,7 @@
       const data = buildJobFormData(collectSharedSettingsFromForm());
       data.append('audio', audioEntry.file);
       if (tgEntry) data.append('textgrid', tgEntry.file);
-      if (document.getElementById('vxh-form').oov_mode.value === 'upload' && selectedOovDictionary) {
-        data.append('oov_dictionary', selectedOovDictionary);
-      }
+      appendSettingsFiles(data);
       if (tierMode === 'wordphone') {
         data.append('phone_tier_index', String(row.phoneIdx));
         data.append('word_tier_index',  String(row.wordIdx));
@@ -2190,11 +2345,11 @@
     const preliquidCb   = document.getElementById('combine-preliquid');
     const preliquidNote = document.getElementById('combine-preliquid-lang-note');
     const englishOnly   = (lang === 'en');
-    preliquidCb.disabled = !englishOnly;
     if (!englishOnly && preliquidCb.checked) {
       preliquidCb.checked = false;
       onCombinePreliquidChange();
     }
+    syncVowelLabelOptions(englishOnly);
     preliquidNote.style.display = englishOnly ? 'none' : '';
 
     // FAVE-extract is English-only (built entirely around CMU ARPABET /
@@ -2233,7 +2388,129 @@
   function onCombinePreliquidChange() {
     const checked = document.getElementById('combine-preliquid').checked;
     document.getElementById('combine-preliquid-sub').style.display = checked ? '' : 'none';
+    syncVowelLabelOptions();
   }
+
+  // ─── new-fave settings ───────────────────────────────────────────────────────
+  // The Labov and Philadelphia classes are built on English ARPABET labels;
+  // other languages keep MFA's own labels by default. The Philadelphia rules
+  // also have no labels for combined vowel+liquid units.
+  function syncVowelLabelOptions(english = document.getElementById('language').value === 'en') {
+    const select    = document.getElementById('recode-rules');
+    const preliquid = document.getElementById('combine-preliquid');
+    const option    = (value) => select.querySelector(`option[value="${value}"]`);
+    if (!english && ['cmu2phila', 'norecode'].includes(select.value)) select.value = 'default';
+    option('default').textContent = english
+      ? 'Labov-style classes, like iy and ay0 (default)' : "MFA's own labels (default)";
+    option('cmu2phila').hidden   = option('norecode').hidden = !english;
+    option('cmu2phila').disabled = !english || preliquid.checked;
+    option('norecode').disabled  = !english;
+    preliquid.disabled = !english || select.value === 'cmu2phila';
+    document.querySelector('#point-rule option[value="default"]').textContent = english
+      ? "FAVE's rules: usually 1/3 of the way through (default)" : '1/3 of the way through (default)';
+  }
+
+  function onRecodeRulesChange() {
+    const ownRules = ['add', 'replace'].includes(document.getElementById('recode-rules').value);
+    document.getElementById('recode-file-fields').style.display = ownRules ? '' : 'none';
+    syncVowelLabelOptions();
+  }
+
+  function onPointRuleChange() {
+    const rule = document.getElementById('point-rule').value;
+    document.getElementById('point-percent-fields').style.display = rule === 'percent' ? '' : 'none';
+    document.getElementById('point-file-fields').style.display    = rule === 'custom'  ? '' : 'none';
+  }
+
+  // The cutoffs and front/back expectations are part of the comparison this skips.
+  function onNoOptimizeChange() {
+    const skipped = document.getElementById('no-optimize').checked;
+    ['vowel-place', 'f1-cutoff', 'f2-cutoff'].forEach(id => { document.getElementById(id).disabled = skipped; });
+  }
+
+  // Disabled fields don't apply (see onNoOptimizeChange), so they aren't sent.
+  function newfaveNumberFields() {
+    return Array.from(document.querySelectorAll('.newfave-number')).filter(el => !el.disabled);
+  }
+
+  function newfaveOutputs() {
+    return Array.from(document.querySelectorAll('#newfave-outputs input:checked')).map(el => el.value);
+  }
+
+  function clearFieldError(el) {
+    el.classList.remove('has-error');
+    if (el.nextElementSibling?.classList.contains('field-error')) el.nextElementSibling.remove();
+  }
+
+  // Say what's wrong right below a field, opening the panel it's in if needed.
+  function showFieldError(el, message) {
+    clearFieldError(el);
+    const panel = el.closest('.adv-panel');
+    if (panel && !panel.classList.contains('open')) toggleAdvanced(panel.id.replace('adv-panel-', ''));
+    const note = document.createElement('p');
+    note.className = 'field-error';
+    note.setAttribute('role', 'alert');
+    note.textContent = message;
+    el.after(note);
+    el.classList.add('has-error');
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+    return false;
+  }
+  document.querySelectorAll('.newfave-number').forEach(el => {
+    el.addEventListener('input', () => clearFieldError(el));
+  });
+
+  // The same rules the server enforces (pipeline/newfave_settings.py), checked
+  // here so a typo doesn't cost a full upload first.
+  function checkNewfaveSettings() {
+    const pointRule = document.getElementById('point-rule').value;
+    const values = {};
+    for (const el of newfaveNumberFields()) {
+      if (el.id === 'point-percent' && pointRule !== 'percent') continue;
+      const text = el.value.trim();
+      const { label, unit, min, max } = el.dataset;
+      const whole = !('decimal' in el.dataset);
+      if (!text) {
+        if (el.id === 'point-percent') return showFieldError(el, 'Enter a percentage from 0 to 100.');
+        continue;
+      }
+      const value = Number(text);
+      if (!(whole ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,3})?$/).test(text) || value < Number(min) || value > Number(max)) {
+        if (el.id === 'point-percent') return showFieldError(el, 'Enter a percentage from 0 to 100.');
+        return showFieldError(el, `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}${unit ? ' ' + unit : ''}, or left blank.`);
+      }
+      values[el.name] = value;
+    }
+
+    if ((values.lowest_ceiling ?? 3000) >= (values.formant_ceiling ?? 10000)) {
+      return showFieldError(document.getElementById(values.lowest_ceiling ? 'lowest-ceiling' : 'formant-ceiling'),
+        `The lowest formant ceiling (${values.lowest_ceiling ?? 3000} Hz) must be below the formant ceiling (${values.formant_ceiling ?? 10000} Hz).`);
+    }
+    const windowMs = values.window_length_ms ?? 25;
+    const floorMs  = Math.max(64 - windowMs, windowMs + ((values.smoothing_order ?? 5) - 1) * (values.time_step_ms ?? 2));
+    const needed   = Math.floor(floorMs) + 1;
+    if ((values.min_vowel_duration_ms ?? 50) < needed) {
+      return showFieldError(document.getElementById('min-vowel-duration'),
+        `With these settings, FastTrack can't analyze vowels under ${needed} ms. Enter ${needed} or more here.`);
+    }
+
+    if (['add', 'replace'].includes(document.getElementById('recode-rules').value) && !recodePicker.files.length) {
+      return showFieldError(recodePicker.zone, 'Choose your recoding rules file, or pick a different option above.');
+    }
+    if (pointRule === 'custom' && !pointPicker.files.length) {
+      return showFieldError(pointPicker.zone, 'Choose your measurement-point rules file, or pick a different option above.');
+    }
+    if (referencePicker.files.length && (values.num_formants ?? 3) !== 3) {
+      return showFieldError(document.getElementById('num-formants'),
+        'Reference values only work with 3 formants. Leave this blank, or remove the reference files.');
+    }
+    if (!newfaveOutputs().length) {
+      return showFieldError(document.getElementById('newfave-outputs'), 'Choose at least one output file.');
+    }
+    return true;
+  }
+  document.getElementById('newfave-outputs').addEventListener('change', (e) => clearFieldError(e.currentTarget));
 
   // ─── Step toggle ──────────────────────────────────────────────────────────────
   // Explicitly set a step's active state (without toggling).
@@ -2317,19 +2594,8 @@
       return;
     }
 
-    // Same rule the server enforces (web/app.py: _parse_min_vowel_duration_ms),
-    // checked here so a typo doesn't cost a full upload first.
-    const minDurField = document.getElementById('min-vowel-duration');
-    const minDurValue = minDurField.value.trim();
-    if (stepActive.formants && !document.getElementById('engine-fave-extract').checked && minDurValue
-        && !(/^\d+$/.test(minDurValue) && Number(minDurValue) >= 40 && Number(minDurValue) <= 1000)) {
-      if (!document.getElementById('adv-panel-formants').classList.contains('open')) toggleAdvanced('formants');
-      document.getElementById('min-vowel-duration-status').style.display = '';
-      minDurField.focus();
-      minDurField.style.borderColor = '#d4856a';
-      setTimeout(() => { minDurField.style.borderColor = ''; }, 1500);
-      return;
-    }
+    if (stepActive.formants && !document.getElementById('engine-fave-extract').checked
+        && !checkNewfaveSettings()) return;
 
     const btn = document.getElementById('submit-btn');
     btn.disabled    = true;
@@ -2338,9 +2604,7 @@
     const data = buildJobFormData(collectSharedSettingsFromForm());
     data.append('audio', selectedFile);
     if (selectedTextGrid) data.append('textgrid', selectedTextGrid);
-    if (document.getElementById('vxh-form').oov_mode.value === 'upload' && selectedOovDictionary) {
-      data.append('oov_dictionary', selectedOovDictionary);
-    }
+    appendSettingsFiles(data);
     if (tierPickerVisible) {
       data.append('phone_tier_index', phoneTierSelect.value);
       data.append('word_tier_index',  wordTierSelect.value);
@@ -2701,6 +2965,8 @@
     document.getElementById('oov-dict-drop-secondary').style.display = '';
     document.getElementById('oov-dict-drop-filename').style.display  = 'none';
     oovFileInput.value = '';
+    // Same for new-fave's settings files.
+    [recodePicker, pointPicker, referencePicker].forEach(picker => picker.clear());
 
     tierPickerLoadedFor = null;
     document.getElementById('tier-picker-section').style.display = 'none';

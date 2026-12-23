@@ -226,13 +226,17 @@ html, body {
 }
 .step-toggle:not(.checked) .step-label-name,
 .step-toggle:not(.checked) .step-label-tool { opacity: 0.35; }
+/* No max-height: the Advanced panels can be taller than any fixed limit, and
+   whatever is past it gets cut off. interpolate-size lets browsers that have it
+   animate to and from the natural height; the others just switch. */
 .step-body {
   overflow: hidden;
-  max-height: 700px;
-  transition: max-height 0.3s ease, opacity 0.25s ease;
+  height: auto;
+  interpolate-size: allow-keywords;
+  transition: height 0.3s ease, opacity 0.25s ease;
   opacity: 1;
 }
-.step-body.collapsed { max-height: 0; opacity: 0; }
+.step-body.collapsed { height: 0; opacity: 0; }
 
 /* Help button */
 .help-btn {
@@ -391,6 +395,11 @@ textarea:focus {
 .adv-toggle.open .chevron { transform: rotate(90deg); }
 .adv-panel { display: none; background: var(--pc); border: 1px solid var(--pcb); border-radius: 4px; padding: 16px; }
 .adv-panel.open { display: block; }
+.adv-label.adv-group { margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--pcb); }
+.adv-label.adv-group:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.field-error { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #7a3a20; }
+.field input.has-error, .upload-zone.has-error { border-color: #d4856a; }
+.link-btn { margin-top: 6px; padding: 0; border: none; background: none; font-size: 12px; color: var(--pbm); text-decoration: underline; cursor: pointer; }
 .adv-coming-soon { font-size: 12px; font-style: italic; color: var(--pbl); margin: 0 0 12px; }
 .adv-label { font-size: 10px; font-weight: bold; color: var(--pbm); letter-spacing: 0.05em; text-transform: uppercase; margin: 0 0 10px; }
 .adv-rule { border: none; border-top: 1px solid var(--pcb); margin: 0 0 14px; }

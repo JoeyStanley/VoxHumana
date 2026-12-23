@@ -16,26 +16,6 @@ with no inter-speaker variation).
 
 ---
 
-## Investigate how new-fave detects overlapping speech
-
-The `include_overlaps` parameter in `fave_audio_textgrid` excludes vowels that occur during
-overlapping speech when set to False. It's not yet clear how new-fave determines what counts
-as "overlapping" — specifically:
-
-- Does it look at other tiers in the TextGrid? If so, which ones, and what label conventions
-  does it expect?
-- VoxHumana currently produces a single-speaker TextGrid from MFA (one Word tier, one Phone
-  tier). If new-fave's overlap detection requires a second speaker tier to be present, the
-  `include_overlaps=False` option may have no effect for our use case.
-- If it does require a second tier: would it be worth adding an interviewer transcript tier
-  to the TextGrid so that back-channels and interviewer overlaps are flagged? This would
-  require either a separate transcription pass for the interviewer or manual annotation.
-
-Check new-fave source (`mark_overlaps` in `new_fave/utils/textgrid.py`) to understand the
-detection logic before advertising this option to users.
-
----
-
 ## MFA: custom dictionaries — end-to-end testing and per-language help
 
 The custom-pronunciation options (the `oov_mode` control in the Alignment step's Advanced
@@ -245,6 +225,15 @@ before the tool is opened to broad public use. Key areas to audit:
 
 Check to see if there is a Nigerian English model for Whisper. There apparently is one
 for MFA. See about incorporating that. (Might as well do British, Australian, etc as well if they're there.)
+
+## Collapsing vowel categories
+
+The Labov-style labels split some vowels finer than everyone needs: `ah` (*father*) from `o`
+(*cot*), or `ay0`, `iyF`, and `owF` from `ay`, `iy`, and `ow`. Offer a way to merge the ones a user
+doesn't want. For now, someone can do it with an uploaded rules file, or afterward in the `label`
+column.
+
+---
 
 ## Previous versions of software (High priority)
 

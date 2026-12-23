@@ -37,9 +37,10 @@
 # (e.g. `contains: "UH"` -> `u`) would otherwise match a combined label like
 # "UHL1" too, silently collapsing it back into the plain vowel class.
 #
-# Below that, the rest of this file is an unmodified copy of new-fave's
-# built-in cmu2labov.yml, so every other (non-combined) label is recoded
-# exactly as it would be without this feature enabled.
+# Below that, the rest of this file has the same rules as en_labov_recode.yml
+# (new-fave's cmu2labov, with its word list ignoring case), so every other
+# (non-combined) label is recoded exactly as it would be without this feature
+# enabled.
 
 # --- vowel+R combos: every one gets its own new code (bare code + "R") ---
 - rule: preliquid-ir-r
@@ -302,48 +303,8 @@
       relation: contains
       set: AA
     - attribute: inword.label
-      relation: in
-      set:
-        - FATHER
-        - FATHER
-        - FATHER'S
-        - MA
-        - MA'S
-        - PA
-        - PA'S
-        - SPA
-        - SPAS
-        - SPA'S
-        - CHICAGO
-        - CHICAGO'S
-        - PASTA
-        - BRA
-        - BRAS
-        - BRA'S
-        - UTAH
-        - TACO
-        - TACOS
-        - TACO'S
-        - GRANDFATHER
-        - GRANDFATHERS
-        - GRANDFATHER'S
-        - CALM
-        - CALMER
-        - CALMEST
-        - CALMING
-        - CALMED
-        - CALMS
-        - PALM
-        - PALMS
-        - BALM
-        - BALMS
-        - ALMOND
-        - ALMONDS
-        - LAGER
-        - SALAMI
-        - NIRVANA
-        - KARATE
-        - AH
+      relation: rematches
+      set: "(?i)^(FATHER|FATHERS|FATHER'S|MA|MA'S|PA|PA'S|SPA|SPAS|SPA'S|CHICAGO|CHICAGO'S|PASTA|BRA|BRAS|BRA'S|UTAH|TACO|TACOS|TACO'S|GRANDFATHER|GRANDFATHERS|GRANDFATHER'S|CALM|CALMER|CALMEST|CALMING|CALMED|CALMS|PALM|PALMS|BALM|BALMS|ALMOND|ALMONDS|LAGER|SALAMI|NIRVANA|KARATE|AH)$"
   return: ah
 - rule: Tuw
   conditions:

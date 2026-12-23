@@ -41,19 +41,19 @@ Your download is a ZIP file containing:
 
 - **transcript.json** — Whisper output: full text plus word-level timestamps and segment confidence scores.
 - **\*.TextGrid** — MFA-aligned Praat TextGrid with a word tier and a phone tier. Open in [Praat](https://www.praat.org) alongside your audio to inspect the alignment.
-- **newfave_output/** — new-fave results directory. The main file is a CSV with one row per vowel token. Key columns: `word`, `phone`, `F1`–`F4` (Hz), normalized values, `duration` (seconds), and `time` (midpoint timestamp).
+- **newfave_output/** — new-fave's results. The main file is `*_points.csv`, with one row per vowel token. Key columns: `label` (vowel class), `word`, `F1`–`F3` (Hz), `dur` (seconds), `time` (when in the recording it was measured), and `prop_time` (how far through the vowel). `*_tracks.csv` has the formants over the whole vowel. The formant step's Help describes the other files and how to choose which ones you get.
 - **error.txt** — only if the job failed, in the "Download partial results" ZIP: which step failed, what went wrong, and which steps finished first.
 
 ### Analyzing your results
 
-The formants CSV imports directly into R or Python:
+The points file imports directly into R or Python. Its name starts with your recording's name:
 
 ```r
-vowels <- read_csv("newfave_output/results.csv")   # R / tidyverse
+vowels <- read_csv("newfave_output/interview_points.csv")   # R / tidyverse
 ```
 
 ```python
-vowels = pd.read_csv("newfave_output/results.csv")  # Python / pandas
+vowels = pd.read_csv("newfave_output/interview_points.csv")  # Python / pandas
 ```
 
 For vowel plotting in R, [ggplot2](https://cran.r-project.org/package=ggplot2) is recommended.
