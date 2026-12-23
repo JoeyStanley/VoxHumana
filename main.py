@@ -9,6 +9,7 @@ from pipeline.align_with_mfa import align_with_mfa
 from pipeline.extract_with_newfave import extract_with_newfave
 from pipeline.combine_textgrids import combine_textgrids
 from pipeline.languages import MFA_MODEL_BY_LANGUAGE, NEWFAVE_LANGUAGE_PRESETS
+from pipeline.mfa_versions import conda_env_for, default_mfa_version, installed_mfa_versions
 from pipeline.audio import (
     CONVERT_TO_WAV_EXTENSIONS, OUT_OF_PHASE_MESSAGE, channels_cancel_out, write_wav,
 )
@@ -66,12 +67,24 @@ def main():
         help="Language of the recording (default: en). Selects the matching "
              "MFA acoustic model/dictionary and new-fave vowel preset.",
     )
+    installed = installed_mfa_versions()
+    parser.add_argument(
+        "--mfa-version",
+        choices=list(installed) or None,
+        default=default_mfa_version(installed),
+        help="Version of the Montreal Forced Aligner to use, from the ones installed "
+             "here (default: %(default)s)",
+    )
     args = parser.parse_args()
 
     mfa_model = MFA_MODEL_BY_LANGUAGE[args.language]
     config = {
         "whisper": {"language": args.language},
-        "mfa": {"acoustic_model": mfa_model, "dictionary": mfa_model},
+        "mfa": {
+            "acoustic_model": mfa_model,
+            "dictionary": mfa_model,
+            "conda_env": conda_env_for(args.mfa_version),
+        },
         "newfave": {"language": NEWFAVE_LANGUAGE_PRESETS.get(mfa_model, "en")},
     }
 

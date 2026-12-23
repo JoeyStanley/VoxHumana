@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vox Humana — BYU Linguistics</title>
   <link rel="stylesheet" href="__ROOT_PATH__/style.css">
-  <script>const ROOT_PATH = "__ROOT_PATH__";</script>
+  <script>const ROOT_PATH = "__ROOT_PATH__"; const MFA_VERSIONS = __MFA_VERSIONS__;</script>
   <script src="__ROOT_PATH__/marked.min.js"></script>
 </head>
 <body>
@@ -211,11 +211,18 @@
             <span class="chevron">▸</span> Advanced options
           </div>
           <div class="adv-panel" id="adv-panel-alignment">
-            <div class="field-check">
-              <input type="checkbox" id="fine-tune" name="fine_tune">
-              <label for="fine-tune">Fine tune</label>
+            <div class="field" style="max-width:260px">
+              <label for="mfa-version">MFA version</label>
+              <select id="mfa-version" name="mfa_version" onchange="onMfaVersionChange()"></select>
             </div>
-            <p class="adv-coming-soon" style="margin: 2px 0 0 22px">Runs an extra MFA refinement pass after the initial alignment. This improves accuracy, but is slower.</p>
+            <p class="adv-coming-soon" id="mfa-version-note" style="display:none; margin:6px 0 0; color:#7a3a20;"></p>
+
+            <div class="field-check" style="margin-top:14px">
+              <input type="checkbox" id="fine-tune" name="fine_tune">
+              <label for="fine-tune" id="fine-tune-label">Fine tune</label>
+            </div>
+            <p class="adv-coming-soon" id="fine-tune-hint" style="margin: 2px 0 0 22px">Runs an extra, slower MFA pass that shifts each boundary by a few milliseconds. It may not make them more accurate.</p>
+            <p class="adv-coming-soon" id="fine-tune-bug-note" style="display:none; margin: 2px 0 0 22px; color:#7a3a20;">Not available: <span id="fine-tune-bug-version"></span> has <a href="https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues/978" target="_blank" rel="noopener" style="color:inherit">a bug</a> that makes this setting do nothing.</p>
 
             <div style="margin-top:14px">
               <label style="display:block; margin-bottom:6px; font-weight:600; font-size:13px;">Out-of-vocabulary (OOV) words <span style="font-weight:normal">(experimental)</span></label>
@@ -1595,6 +1602,7 @@
       initial_prompt:             form.initial_prompt.value,
       condition_on_previous_text: form.condition_on_previous_text.checked,
       acoustic_model:             form.acoustic_model.value,
+      mfa_version:                form.mfa_version.value,
       fine_tune:                  form.fine_tune.checked,
       dictionary:                 form.dictionary.value,
       oov_mode:                   form.oov_mode.value,
@@ -2376,6 +2384,41 @@
     document.querySelector('#toggle-formants .step-label-tool').textContent =
       usingFave ? 'FAVE-extract' : 'new-fave';
   }
+
+  // ─── MFA version ─────────────────────────────────────────────────────────────
+  // The server lists the versions installed on it (pipeline/mfa_versions.py),
+  // newest first, with what's known to be wrong with each.
+  function fillMfaVersions() {
+    const select = document.getElementById('mfa-version');
+    MFA_VERSIONS.versions.forEach(({ version }) => {
+      const isDefault = version === MFA_VERSIONS.default;
+      select.add(new Option(version + (isDefault ? ' (default)' : ''), version, isDefault, isDefault));
+    });
+    if (!select.options.length) {
+      select.add(new Option('Default', ''));
+      select.disabled = true;
+    }
+    onMfaVersionChange();
+  }
+
+  function onMfaVersionChange() {
+    const chosen = document.getElementById('mfa-version').value;
+    const info   = MFA_VERSIONS.versions.find(v => v.version === chosen);
+    const note   = document.getElementById('mfa-version-note');
+    note.textContent   = info ? info.note : '';
+    note.style.display = note.textContent ? '' : 'none';
+
+    // Some versions accept fine-tuning and then do nothing.
+    const works    = !info || info.fine_tune;
+    const checkbox = document.getElementById('fine-tune');
+    checkbox.disabled = !works;
+    if (!works) checkbox.checked = false;
+    document.getElementById('fine-tune-label').style.opacity    = works ? '' : '0.5';
+    document.getElementById('fine-tune-hint').style.display     = works ? '' : 'none';
+    document.getElementById('fine-tune-bug-note').style.display = works ? 'none' : '';
+    document.getElementById('fine-tune-bug-version').textContent = `MFA ${chosen}`;
+  }
+  fillMfaVersions();
 
   // ─── Out-of-vocabulary word handling ─────────────────────────────────────────
   function onOovModeChange() {

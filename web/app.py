@@ -73,6 +73,10 @@ from pipeline.languages import (
     SUPPORTED_MFA_ACOUSTIC_MODELS,
     SUPPORTED_MFA_DICTIONARIES,
 )
+from pipeline.mfa_versions import (
+    FINE_TUNE_BUG_URL, conda_env_for, default_mfa_version, describe_versions, fine_tune_works,
+    guess_works, installed_mfa_versions, mfa_version_in_env, rounds_times, version_notes,
+)
 
 # Strip any trailing slash so ROOT_PATH + "/api/..." is always well-formed.
 # Set VXH_ROOT_PATH="" (or omit it) for a root-path deployment.
@@ -540,20 +544,10 @@ def _cleanup_orphaned_audio() -> None:
                 break
 
 
-def _get_mfa_version(conda_env: str) -> str:
-    """Return the MFA version string from the conda env, or 'unknown'."""
-    try:
-        proc = subprocess.run(
-            ["conda", "run", "-n", conda_env, "mfa", "version"],
-            capture_output=True, text=True, timeout=15,
-        )
-        out = (proc.stdout + proc.stderr).strip()
-        match = re.search(r'\d+\.\d+[\.\d]*', out)
-        if match:
-            return match.group(0)
-    except Exception:
-        pass
-    return "unknown"
+def _mfa_version_used(config: dict) -> str:
+    """The version of MFA a job was set to use, or 'unknown'."""
+    m_cfg = config.get("mfa", {}) or {}
+    return m_cfg.get("version") or mfa_version_in_env(m_cfg.get("conda_env") or conda_env_for())
 
 
 def _write_processing_log(
@@ -585,8 +579,7 @@ def _write_processing_log(
     except Exception:
         newfave_ver = "unknown"
     fave_ver = get_fave_version(config.get("fave_extract"))
-    conda_env = config.get("mfa", {}).get("conda_env", "aligner")
-    mfa_ver = _get_mfa_version(conda_env)
+    mfa_ver = _mfa_version_used(config)
 
     # Output file list (excludes audio, working dirs, and the log itself)
     output_files = sorted(
@@ -786,8 +779,18 @@ def _write_processing_log(
         ln("Any words in the transcript not found in the pronunciation dictionary are")
         ln("listed in oovs_found.txt (included in your download if any were found).")
         ln("")
+        for note in version_notes(mfa_ver):
+            for line in textwrap.wrap(f"Note about MFA {mfa_ver}: {note}", 72):
+                ln(line)
+            ln("")
+        if rounds_times(mfa_ver):
+            ln("Times in the TextGrid are rounded to the nearest millisecond, because this")
+            ln("version of MFA writes times like 8.809999 for 8.81.")
+            ln("")
         if oov_mode == "guess":
-            if g2p_model:
+            if g2p_model and not guess_works(mfa_ver):
+                ln("Out-of-vocabulary words: set to let MFA guess, but see the note above.")
+            elif g2p_model:
                 ln(f"Out-of-vocabulary words: MFA's G2P model ('{g2p_model}') automatically")
                 ln("generated pronunciations for these. Poor guesses can degrade alignment")
                 ln("quality around those words.")
@@ -824,14 +827,27 @@ def _write_processing_log(
                 ln("Word, and Utterance tiers all in one file.")
         ln("")
         ln("Parameters:")
+        ln(f"  - MFA version:      {mfa_ver}{dflt(mfa_ver, default_mfa_version())}")
         ln(f"  - acoustic_model:   {acoustic_model}{dflt(acoustic_model, 'english_us_arpa')}")
         ln(f"  - dictionary:       {dictionary}{dflt(dictionary, 'english_us_arpa')}")
-        ln(f"  - fine_tune:        {fine_tune}{dflt(fine_tune, False)}")
+        if m_cfg.get("fine_tune_ignored"):
+            ln(f"  - fine_tune:        False  (you asked for it, but a bug in MFA {mfa_ver} makes")
+            ln(f"                      it do nothing: {FINE_TUNE_BUG_URL})")
+        else:
+            ln(f"  - fine_tune:        {fine_tune}{dflt(fine_tune, False)}")
         ln(f"  - num_jobs:         {num_jobs}{dflt(num_jobs, 1)}")
         ln(f"  - output_format:    {output_format}{dflt(output_format, 'long_textgrid')}")
         ln("")
         ln("To replicate what VoxHumana did offline in the command line:")
         ln("")
+        if mfa_ver != "unknown":
+            ln(f"    # 0. Install the same version of MFA, if you don't have it:")
+            ln(f"    conda create -n aligner-{mfa_ver} -c conda-forge montreal-forced-aligner={mfa_ver}")
+            ln(f"    conda activate aligner-{mfa_ver}")
+            ln(f"    mfa model download acoustic {acoustic_model}")
+            ln(f"    mfa model download dictionary {dictionary}")
+            if oov_mode == "guess" and g2p_model:
+                ln(f"    mfa model download g2p {g2p_model}")
         ln(f"    # 1. Create corpus_dir/ containing:")
         if (jobs.get(job_id, {}).get("audio_channels") or 1) > 1:
             ln(f"    #      {stem}.wav        (mono mix: ffmpeg -i {audio_filename} -ac 1 -c:a pcm_s16le corpus_dir/{stem}.wav)")
@@ -847,7 +863,8 @@ def _write_processing_log(
             if fine_tune:
                 ln(f"             --fine_tune \\")
             if g2p_model:
-                ln(f"             --g2p_model_path {g2p_model} \\")
+                # A path works in every version; 3.3.5 and earlier don't accept a name.
+                ln(f"             --g2p_model_path ~/Documents/MFA/pretrained_models/g2p/{g2p_model}.zip \\")
             ln(f"             --output_format {output_format}")
         else:
             ln(f"    # A custom dictionary was used for this job (see above) — the merged/")
@@ -1182,7 +1199,7 @@ def _write_server_log(
     except Exception:
         newfave_ver = "unknown"
     fave_ver = get_fave_version(config.get("fave_extract"))
-    mfa_ver = _get_mfa_version(m_cfg.get("conda_env", "aligner"))
+    mfa_ver = _mfa_version_used(config)
 
     # Audio/TextGrid stats — best effort, don't let failures break logging.
     try:
@@ -1276,7 +1293,9 @@ def _write_server_log(
     ln(f"  [MFA]")
     ln(f"  acoustic_model:           {m_cfg.get('acoustic_model', 'english_us_arpa')}")
     ln(f"  dictionary:               {m_cfg.get('dictionary', 'english_us_arpa')}")
-    ln(f"  fine_tune:                {m_cfg.get('fine_tune', False)}")
+    ln(f"  conda_env:                {m_cfg.get('conda_env')}")
+    ln(f"  fine_tune:                {m_cfg.get('fine_tune', False)}"
+       f"{' (requested, but ignored by this version)' if m_cfg.get('fine_tune_ignored') else ''}")
     ln(f"  num_jobs:                 {m_cfg.get('num_jobs', 1)}")
     ln(f"  oov_mode:                 {m_cfg.get('oov_mode', 'guess')}")
     if m_cfg.get("oov_mode") == "upload":
@@ -1845,6 +1864,7 @@ async def create_job(
     condition_on_previous_text: bool = Form(True),
     acoustic_model: str = Form("english_us_arpa"),
     dictionary: str = Form("english_us_arpa"),
+    mfa_version: Optional[str] = Form(None),
     fine_tune: bool = Form(False),
     oov_mode: str = Form("guess"),
     oov_merge_with_builtin: bool = Form(True),
@@ -1918,6 +1938,29 @@ async def create_job(
             detail=f"Unsupported dictionary '{dictionary}'. "
                    f"Supported: {sorted(SUPPORTED_MFA_DICTIONARIES)}",
         )
+
+    # The version picks which conda environment MFA runs in, so only versions
+    # installed here are accepted. No version (a page opened before the menu
+    # existed, or a direct API call) means the default.
+    installed_versions = installed_mfa_versions()
+    mfa_version = (mfa_version or "").strip() or default_mfa_version(installed_versions)
+    if mfa_version and mfa_version not in installed_versions:
+        if run_alignment:
+            raise HTTPException(
+                status_code=400,
+                detail=f"MFA {mfa_version} isn't available. Choose one of these versions under the "
+                       f"Alignment step's Advanced options: {', '.join(installed_versions) or '(none)'}. "
+                       "If it isn't in the menu, reload the page.",
+            )
+        mfa_version = default_mfa_version(installed_versions)
+    mfa_conda_env = installed_versions.get(mfa_version) or conda_env_for()
+
+    # Some versions accept --fine_tune and then do nothing. The form grays the
+    # box out for them; if it's sent anyway, leave the flag off and say so in
+    # the log rather than claim the alignment was fine-tuned.
+    fine_tune_ignored = bool(fine_tune and mfa_version and not fine_tune_works(mfa_version))
+    if fine_tune_ignored:
+        fine_tune = False
 
     # Out-of-vocabulary word handling only means anything when MFA alignment
     # actually runs. The Alignment step's advanced options (including this
@@ -2239,6 +2282,7 @@ async def create_job(
         try:
             merged_path = await asyncio.to_thread(
                 merge_or_validate_pronunciations, dictionary, new_pronunciations_path, oov_dir,
+                mfa_conda_env,
             )
         except UserFacingError as exc:
             shutil.rmtree(job_dir, ignore_errors=True)
@@ -2271,7 +2315,10 @@ async def create_job(
         "mfa": {
             "acoustic_model": acoustic_model,
             "dictionary": dictionary,
+            "version": mfa_version,
+            "conda_env": mfa_conda_env,
             "fine_tune": fine_tune,
+            "fine_tune_ignored": fine_tune_ignored,
             "oov_mode": oov_mode,
             "oov_resolved_dictionary_path": str(oov_resolved_dictionary_path) if oov_resolved_dictionary_path else None,
             "oov_merge_with_builtin": oov_merge_with_builtin,
@@ -2576,6 +2623,7 @@ def _fill_page(page: Path) -> str:
     html = html.replace("__ROOT_PATH__/style.css", f"__ROOT_PATH__/style.css?v={css_hash}")
     html = html.replace("__ROOT_PATH__", ROOT_PATH)
     html = html.replace("__VERSION__", APP_VERSION)
+    html = html.replace("__MFA_VERSIONS__", json.dumps(describe_versions()).replace("<", "\\u003c"))
     return html
 
 

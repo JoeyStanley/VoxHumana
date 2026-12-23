@@ -65,14 +65,16 @@ cd VoxHumana
 uv sync
 ```
 
-**3. Install the Montreal Forced Aligner and its models.** MFA needs its own conda environment, which VoxHumana expects to be named `aligner`:
+**3. Install the Montreal Forced Aligner and its models.** MFA needs its own conda environment, named `aligner`:
 
 ```bash
-conda create -n aligner -c conda-forge montreal-forced-aligner -y
+conda create -n aligner -c conda-forge montreal-forced-aligner=3.4.5 -y
 bash scripts/setup_mfa_models.sh
 ```
 
 The setup script downloads the acoustic models, dictionaries, and G2P models for every language VoxHumana supports. It's safe to run again; it skips anything already downloaded.
+
+To choose between versions of MFA, install each one in its own environment with a name that starts with `aligner-`, such as `conda create -n aligner-3.3.9 -c conda-forge montreal-forced-aligner=3.3.9 -y`. They share the same models, and VoxHumana lists every version it finds in the form.
 
 **4. (Optional) Install FAVE-extract.** You only need this for the legacy FAVE-extract option in the formant step. Run `bash scripts/setup_fave_extract.sh`. FAVE-extract also needs `praat` on your `PATH`, even on a Mac.
 

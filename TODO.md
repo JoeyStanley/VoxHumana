@@ -238,9 +238,12 @@ column.
 ## Previous versions of software (High priority)
 
 Add MFA 1.0. Together with FAVE-extract (added in 0.15.0), this would (I believe) reproduce
-DARLA output.
+DARLA output. The form's version menu only finds versions installed with conda, and 1.0 was never
+on conda: it's a download from MFA's GitHub releases (`v1.0.1`, for Linux and Mac) with its own
+command line and model format, so it needs its own code in `pipeline/align_with_mfa.py`.
 
-While we're at it, add other versions of MFA.
+When a release of MFA fixes fine-tuning ([issue 978](https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner/issues/978)),
+update `fine_tune_works()` in `pipeline/mfa_versions.py` so the checkbox comes back for it.
 
 ## Multiple jobs at once
 

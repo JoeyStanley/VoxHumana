@@ -6,10 +6,41 @@ from pathlib import Path
 from pipeline.audio import channel_count, write_mono_mix
 from pipeline.errors import UserFacingError
 from pipeline.languages import MFA_G2P_MODEL_BY_DICTIONARY, mfa_dictionary_file, mfa_g2p_model_file
+from pipeline.mfa_versions import conda_env_for, mfa_version_in_env, rounds_times
+
+
+def round_textgrid_times(path):
+    """Round the boundaries in a long-format TextGrid to the millisecond.
+
+    For MFA versions that write 8.81 as 8.809999; see rounds_times(). The end
+    of the file is left alone, since it's the exact length of the audio. If
+    rounding to the millisecond would leave an interval with no length, more
+    decimals are kept, and failing that the file isn't changed.
+    """
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    time_re = re.compile(r"(\bxm(?:in|ax) = )([\d.]+)")
+    interval_re = re.compile(r"intervals \[\d+\]:?\s+xmin = ([\d.]+)\s+xmax = ([\d.]+)")
+    times = [float(value) for _, value in time_re.findall(text)]
+    if not times:
+        return
+    end = max(times)
+
+    for digits in (3, 4, 5):
+        def rounded(match):
+            value = float(match[2])
+            if value == end:
+                return match[0]
+            return f"{match[1]}{min(round(value, digits), end)}"
+
+        new_text = time_re.sub(rounded, text)
+        if all(float(start) < float(stop) for start, stop in interval_re.findall(new_text)):
+            path.write_text(new_text, encoding="utf-8")
+            return
 
 
 def merge_or_validate_pronunciations(dictionary_name, new_pronunciations_path, target_dir,
-                                      conda_env="aligner", timeout=300):
+                                      conda_env=None, timeout=300):
     """
     Copy the installed `dictionary_name` dictionary into `target_dir` and merge
     in the entries from `new_pronunciations_path` via `mfa model add_words`.
@@ -21,6 +52,9 @@ def merge_or_validate_pronunciations(dictionary_name, new_pronunciations_path, t
     pronunciations' phones are compatible with the dictionary's phone set
     (the caller discards the merged copy in that case and uses the original
     upload as-is).
+
+    `conda_env` is the environment of the MFA version the job will use; None
+    means the default version's.
 
     Returns the path to the merged copy (target_dir / "<dictionary_name>_merged.dict").
 
@@ -43,7 +77,7 @@ def merge_or_validate_pronunciations(dictionary_name, new_pronunciations_path, t
     shutil.copy2(builtin_dict, target)
 
     cmd = [
-        "conda", "run", "-n", conda_env, "--no-capture-output",
+        "conda", "run", "-n", conda_env or conda_env_for(), "--no-capture-output",
         "mfa", "model", "add_words",
         str(target), str(new_pronunciations_path), "--overwrite",
     ]
@@ -97,8 +131,9 @@ def align_with_mfa(audio_path, job_dir, config=None):
     """
     Run Montreal Forced Aligner on an audio file using its Whisper TextGrid.
 
-    Requires MFA installed in a conda environment (default env name: "aligner").
-    To set up: conda create -n aligner -c conda-forge montreal-forced-aligner
+    Requires MFA installed in a conda environment named "aligner" or
+    "aligner-<something>" (see pipeline.mfa_versions).
+    To set up: conda create -n aligner -c conda-forge montreal-forced-aligner=3.4.5
     Then download models once: conda run -n aligner mfa model download acoustic english_us_arpa
                                 conda run -n aligner mfa model download dictionary english_us_arpa
 
@@ -108,7 +143,8 @@ def align_with_mfa(audio_path, job_dir, config=None):
 
     Config options:
         runner (str):         "conda" (default) or "docker"
-        conda_env (str):      conda environment name, default "aligner"
+        conda_env (str):      conda environment name, default the one holding
+                               the default version of MFA
         dictionary (str):     MFA dictionary name or path, default "english_us_arpa"
         acoustic_model (str): MFA acoustic model name or path, default "english_us_arpa"
         num_jobs (int):       parallel jobs, default 1
@@ -219,7 +255,7 @@ def align_with_mfa(audio_path, job_dir, config=None):
         if g2p_model_path:
             cmd += ["--g2p_model_path", g2p_model_path]
     else:
-        conda_env = config.get("conda_env", "aligner")
+        conda_env = config.get("conda_env") or conda_env_for()
         cmd = [
             "conda", "run", "-n", conda_env, "--no-capture-output",
             "mfa", "align",
@@ -268,6 +304,10 @@ def align_with_mfa(audio_path, job_dir, config=None):
             f"STDERR:\n{stderr}"
             f"{mfa_log}"
         )
+
+    if runner == "conda" and output_format == "long_textgrid" and rounds_times(mfa_version_in_env(conda_env)):
+        for textgrid in output_dir.rglob("*.TextGrid"):
+            round_textgrid_times(textgrid)
 
     # Extract OOV words from MFA's internal log and write a clean summary to
     # mfa_output/ before the temp directory is deleted during cleanup.
