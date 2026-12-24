@@ -528,7 +528,9 @@
     <!-- ── Process additional files ──────────────────────────────────────
          Uses the exact settings the job above was submitted with — there's
          no live settings form on this page, so nothing here can drift out
-         of sync with it. -->
+         of sync with it. After a reload the settings come back from
+         localStorage; if they can't all be restored, adding files is turned
+         off (see restoreJobSettings). -->
     <div class="section" id="batch-add-section" style="margin-top:4px; padding:0 28px 24px;">
       <div class="section-head">
         Process additional files
@@ -738,7 +740,8 @@
   // ─── Batch upload state ("process additional files", on the running page) ────
   // There's no live settings form on the running page, so there's nothing to
   // lock — every row submits with whatever the (hidden, unreachable) form
-  // fields already hold, which can't change once a job is in flight.
+  // fields already hold, which can't change once a job is in flight. After a
+  // reload, restoreJobSettings() puts the job's settings back in the form.
   let batchFiles           = [];   // {fid, file, relDir, kind, duration}
   let batchRows            = [];   // see makeRow()
   let fidCounter            = 0;
@@ -1379,14 +1382,24 @@
   // Updates the "process additional files" copy to match the settings the
   // primary job above was submitted with (called once when the running page
   // is shown — nothing on this page can change those settings afterward).
-  function updateBatchAddZoneCopy() {
+  // After a reload, `recovered` is {filename, blocked}: it names the job,
+  // since several may be on the page, and `blocked` (see restoreJobSettings)
+  // says why files can't be added.
+  function updateBatchAddZoneCopy(recovered) {
     const tgMode = !stepActive.transcription;
+    const blocked = recovered && recovered.blocked;
+    document.getElementById('batch-drop-zone').style.display = blocked ? 'none' : '';
+    if (blocked) {
+      document.getElementById('batch-add-hint').textContent = blocked;
+      return;
+    }
+    const sameSettings = `Uses the same settings as ${recovered && recovered.filename ? `“${recovered.filename}”` : 'the job above'}.`;
     document.getElementById('batch-drop-secondary').textContent = tgMode
       ? `Up to ${formatDuration(MAX_TOTAL_AUDIO_SECONDS)} of audio (${MAX_BATCH_FILE_COUNT} files max) — audio and TextGrids are paired automatically by filename`
       : `Up to ${formatDuration(MAX_TOTAL_AUDIO_SECONDS)} of audio (${MAX_BATCH_FILE_COUNT} files max) — each runs through the queue on its own`;
     document.getElementById('batch-add-hint').textContent = tgMode
-      ? 'Uses the same settings as the job above. Drop audio and TextGrids here — matching pairs are found automatically, and you can fix or reassign any that don\'t match by picking from the dropdown next to a file.'
-      : 'Uses the same settings as the job above. Drop more audio files here — each one runs through the queue on its own, so you don\'t have to wait for this job to finish.';
+      ? sameSettings + ' Drop audio and TextGrids here — matching pairs are found automatically, and you can fix or reassign any that don\'t match by picking from the dropdown next to a file.'
+      : sameSettings + ' Drop more audio files here — each one runs through the queue on its own, so you don\'t have to wait for this job to finish.';
   }
 
   function showBatchRejectBanner(rejected) {
@@ -1626,6 +1639,33 @@
     };
   }
 
+  // Settings that aren't saved in localStorage: uploaded files can't be, and
+  // the free-text ones may name people. Lists the ones the current form uses,
+  // in words that can be shown to the user.
+  function unsavedSettingsInUse() {
+    const form = document.getElementById('vxh-form');
+    const inUse = [];
+    if (stepActive.transcription && form.initial_prompt.value.trim()) inUse.push('transcription hint');
+    if (stepActive.alignment && form.oov_mode.value === 'type')   inUse.push('typed pronunciations');
+    if (stepActive.alignment && form.oov_mode.value === 'upload') inUse.push('uploaded dictionary');
+    if (stepActive.formants && form.formants_engine.value === 'fave_extract') {
+      if (form.fave_name.value.trim()) inUse.push('speaker name');
+    } else if (stepActive.formants) {
+      if (['add', 'replace'].includes(form.recode_rules.value)) inUse.push('recoding rules file');
+      if (form.point_rule.value === 'custom') inUse.push('measurement-point rules file');
+      if (referencePicker.files.length) inUse.push('reference files');
+    }
+    return inUse;
+  }
+
+  // What vxhSaveJob() keeps about a job's settings.
+  const UNSAVED_TEXT_FIELDS = ['initial_prompt', 'oov_custom_words', 'fave_name'];
+  function settingsRecord() {
+    const settings = collectSharedSettingsFromForm();
+    UNSAVED_TEXT_FIELDS.forEach(name => delete settings[name]);
+    return { settings, unsaved_settings: unsavedSettingsInUse() };
+  }
+
   // Random per-browser ID sent with every job so the server's fair-share
   // queue can tell submitters apart (a whole batch counts as one person, and
   // a classroom sharing one campus IP still counts as many). Not tied to any
@@ -1779,6 +1819,7 @@
       const tierMode = rowNeedsTierPicker(row);
 
       const data = buildJobFormData(collectSharedSettingsFromForm());
+      const savedSettings = settingsRecord();
       data.append('audio', audioEntry.file);
       if (tgEntry) data.append('textgrid', tgEntry.file);
       appendSettingsFiles(data);
@@ -1796,7 +1837,7 @@
       row.jobId = body.job_id;
       row.downloadToken = body.download_token;
       setRowStatus(row, 'queued');
-      vxhSaveJob({ job_id: row.jobId, download_token: row.downloadToken, filename: row.audioName, submitted_at: new Date().toISOString() });
+      vxhSaveJob({ job_id: row.jobId, download_token: row.downloadToken, filename: row.audioName, submitted_at: new Date().toISOString(), ...savedSettings });
       ensureGlobalPolling();
     } catch (err) {
       setRowStatus(row, 'error');
@@ -2217,6 +2258,56 @@
     } catch (e) {}
   }
 
+  // Puts a recovered job's settings back in the form, which added files are
+  // submitted from. Returns null if the form now matches the job, or else a
+  // message saying why files can't be added to it.
+  function restoreJobSettings(rec) {
+    const cantAdd = `Files can't be added here with the same settings as “${rec.filename}”, because this page was reloaded or opened in a new tab, and `;
+    const startOver = 'The job itself isn\'t affected. To process more files, click Start over and ';
+    if (!rec.settings) return `${cantAdd}that job's settings weren't saved. ${startOver}choose your settings.`;
+
+    const form = document.getElementById('vxh-form');
+    const { run_transcription, run_alignment, run_formants, newfave_outputs, ...fields } = rec.settings;
+    try {
+      // The language goes first, since changing it resets other fields.
+      form.language.value = fields.language;
+      syncLanguage();
+      UNSAVED_TEXT_FIELDS.forEach(name => { form[name].value = ''; }); // some browsers refill these on reload
+      Object.entries(fields).forEach(([name, value]) => {
+        if (typeof value === 'boolean') form[name].checked = value;
+        else form[name].value = value;
+      });
+      const outputs = newfave_outputs.split(',');
+      document.querySelectorAll('#newfave-outputs input').forEach(el => { el.checked = outputs.includes(el.value); });
+      setStep('transcription', run_transcription);
+      setStep('alignment', run_alignment);
+      setStep('formants', run_formants);
+      // Setting a field from code doesn't fire its change handler.
+      onMfaVersionChange();
+      onOovModeChange();
+      onFormantsEngineChange();
+      onCombinePreliquidChange();
+      onRecodeRulesChange();
+      onPointRuleChange();
+      onNoOptimizeChange();
+      checkClassCode();
+    } catch (e) { /* a field that no longer exists; caught by the comparison below */ }
+
+    const unsaved = rec.unsaved_settings || [];
+    if (unsaved.length) {
+      const list = unsaved.length === 1 ? unsaved[0]
+                 : unsaved.slice(0, -1).join(', ') + ' and ' + unsaved[unsaved.length - 1];
+      return `${cantAdd}your browser doesn't keep that job's ${list}. ${startOver}add what's missing. The job's other settings will be filled in.`;
+    }
+    // A setting can be gone after an update to the site, such as a version of
+    // MFA that was removed from the server.
+    const now = settingsRecord();
+    const matches = !now.unsaved_settings.length
+      && Object.keys({ ...now.settings, ...rec.settings }).every(k => now.settings[k] === rec.settings[k]);
+    return matches ? null
+      : `${cantAdd}some of that job's settings are no longer available. ${startOver}check your settings.`;
+  }
+
   async function vxhRecoverOnLoad() {
     const records = vxhLoadJobs();
     if (!records.length) return;
@@ -2241,8 +2332,9 @@
     currentJobId         = primary.rec.job_id;
     currentDownloadToken = primary.rec.download_token;
     primaryJobSnapshot   = primary.job;
+    const blocked = restoreJobSettings(primary.rec);
     buildPipelineTrack();
-    updateBatchAddZoneCopy();
+    updateBatchAddZoneCopy({ filename: primary.rec.filename, blocked });
 
     if (!additional.length) {
       if (primary.job.status === 'done') {
@@ -2645,6 +2737,7 @@
     btn.textContent = 'Uploading… 0%';
 
     const data = buildJobFormData(collectSharedSettingsFromForm());
+    const savedSettings = settingsRecord();  // now, since the form can still be edited during the upload
     data.append('audio', selectedFile);
     if (selectedTextGrid) data.append('textgrid', selectedTextGrid);
     appendSettingsFiles(data);
@@ -2666,7 +2759,7 @@
       currentJobId         = body.job_id;
       currentDownloadToken = body.download_token;
       primaryJobSnapshot   = { status: 'queued' };
-      vxhSaveJob({ job_id: currentJobId, download_token: currentDownloadToken, filename: selectedFile.name, submitted_at: new Date().toISOString() });
+      vxhSaveJob({ job_id: currentJobId, download_token: currentDownloadToken, filename: selectedFile.name, submitted_at: new Date().toISOString(), ...savedSettings });
       clearBatchAddState(); // in case a previous job's "process additional files" state is still around
       updateBatchAddZoneCopy();
       buildPipelineTrack();

@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+### Fixed
+- **Files added under "Process additional files" after reloading the page, or from a new tab, ran with the default settings** instead of the settings of the job above, as the page promised. That included which steps to run and the class code. The settings are now saved in your browser with the job and used for the files you add. The transcription hint, typed pronunciations, and FAVE-extract speaker name aren't saved, since they may name people, and uploaded settings files can't be. If the job used any of those, the page says so and doesn't let you add files to it; "Start over" brings back the form with the job's other settings filled in.
 
 ## [0.20.0] - 2026-12-23
 ### Added
