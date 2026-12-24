@@ -296,23 +296,14 @@
           </div>
 
           <div id="newfave-fields">
-            <div class="grid-2">
-              <div class="field">
-                <label for="formant-ceiling">Formant ceiling (Hz) <span style="font-weight:normal">(optional)</span></label>
-                <input type="text" id="formant-ceiling" name="formant_ceiling" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 10000" data-label="Formant ceiling" data-unit="Hz" data-min="2500" data-max="15000">
-              </div>
-              <div class="field">
-                <label for="num-formants">Number of formants <span style="font-weight:normal">(optional)</span></label>
-                <input type="text" id="num-formants" name="num_formants" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 3" data-label="Number of formants" data-unit="" data-min="2" data-max="5">
-              </div>
-            </div>
-            <div class="adv-toggle" id="adv-toggle-formants" onclick="toggleAdvanced('formants')" style="margin-top:12px">
+            <div class="adv-toggle" id="adv-toggle-formants" onclick="toggleAdvanced('formants')">
               <span class="chevron">▸</span> Advanced options
             </div>
             <div class="adv-panel" id="adv-panel-formants">
-              <h4 class="adv-label adv-group">Vowel labels</h4>
+              <h4 class="adv-group">Vowel transcription</h4>
               <div class="field">
-                <select id="recode-rules" name="recode_rules" aria-label="Vowel labels" onchange="onRecodeRulesChange()">
+                <label for="recode-rules">Vowel labels</label>
+                <select id="recode-rules" name="recode_rules" onchange="onRecodeRulesChange()">
                   <option value="default">Labov-style classes, like iy and ay0 (default)</option>
                   <option value="cmu2phila">Philadelphia classes, like aeh (tense short-a) and iw</option>
                   <option value="norecode">MFA's own labels, like IY1 and AY1</option>
@@ -329,7 +320,7 @@
                 </div>
               </div>
 
-              <div class="field-check" style="margin-top:10px">
+              <div class="field-check adv-item">
                 <input type="checkbox" id="combine-preliquid" name="combine_preliquid" onchange="onCombinePreliquidChange()">
                 <label for="combine-preliquid">Treat vowels and following liquids as single units</label>
               </div>
@@ -344,9 +335,10 @@
                 <p class="adv-coming-soon" style="margin: 2px 0 0 22px">When checked (default), a liquid is combined with the previous vowel even if it's followed by another vowel in the same word — e.g. the "L" in <em>yellow</em>, or in <em>fuller</em>/<em>pooling</em> where a vowel-initial suffix follows what's really a coda liquid. When unchecked, only word-final or preconsonantal liquids are combined (as in <em>pull</em> or <em>world</em>) — but this also excludes cases like <em>fuller</em>/<em>pooling</em> that arguably should still count, since there's no way to tell those apart from true onset liquids like the one in <em>yellow</em> using phone adjacency alone.</p>
               </div>
 
-              <h4 class="adv-label adv-group">Where in the vowel to measure</h4>
+              <h4 class="adv-group">Extraction points</h4>
               <div class="field">
-                <select id="point-rule" name="point_rule" aria-label="Where in the vowel to measure" onchange="onPointRuleChange()">
+                <label for="point-rule">Where in the vowel to measure</label>
+                <select id="point-rule" name="point_rule" onchange="onPointRuleChange()">
                   <option value="default">FAVE's rules: usually 1/3 of the way through (default)</option>
                   <option value="percent">The same point in every vowel</option>
                   <option value="custom">My own rules</option>
@@ -368,18 +360,18 @@
               </div>
               <p class="adv-coming-soon" style="margin: 4px 0 0">This sets the one point per vowel in <em>_points.csv</em>. It doesn't change the trajectories in <em>_tracks.csv</em>.</p>
 
-              <h4 class="adv-label adv-group">Choosing the best measurement</h4>
+              <h4 class="adv-group">Comparison settings</h4>
               <div class="field-check">
                 <input type="checkbox" id="vowel-place" name="vowel_place" checked>
                 <label for="vowel-place">Use what's expected of front and back vowels</label>
               </div>
               <p class="adv-coming-soon" style="margin: 2px 0 0 22px">Favors higher formant ceilings for front vowels and lower ones for back vowels, as new-fave's own command line does. Previous versions of VoxHumana had this option off.</p>
-              <div class="field-check" style="margin-top:10px">
+              <div class="field-check adv-item">
                 <input type="checkbox" id="no-optimize" name="no_optimize" onchange="onNoOptimizeChange()">
                 <label for="no-optimize">Skip the comparison with the speaker's other vowels</label>
               </div>
               <p class="adv-coming-soon" style="margin: 2px 0 0 22px">Keeps FastTrack's first choice for each vowel instead of refining it. Expect more mistracked vowels.</p>
-              <div class="grid-2" id="cutoff-fields" style="margin-top:12px">
+              <div class="grid-2 adv-item" id="cutoff-fields">
                 <div class="field">
                   <label for="f1-cutoff">Highest F1 to accept (Hz)</label>
                   <input type="text" id="f1-cutoff" name="f1_cutoff" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="No limit" data-label="Highest F1 to accept" data-unit="Hz" data-min="800" data-max="3000">
@@ -389,7 +381,7 @@
                   <input type="text" id="f2-cutoff" name="f2_cutoff" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="No limit" data-label="Highest F2 to accept" data-unit="Hz" data-min="2000" data-max="6000">
                 </div>
               </div>
-              <div class="field" style="margin-top:12px">
+              <div class="field adv-item">
                 <label for="reference-files-input">Reference values from other recordings <span style="font-weight:normal">(optional)</span></label>
                 <input type="file" id="reference-files-input" accept=".csv" multiple hidden>
                 <div class="upload-zone" id="reference-files-drop-zone" style="padding:16px">
@@ -400,8 +392,16 @@
                 <button type="button" class="link-btn" id="reference-files-clear" style="display:none" onclick="referencePicker.clear()">Remove reference files</button>
               </div>
 
-              <h4 class="adv-label adv-group">FastTrack analysis</h4>
+              <h4 class="adv-group">FastTrack settings</h4>
               <div class="grid-2">
+                <div class="field">
+                  <label for="formant-ceiling">Formant ceiling (Hz)</label>
+                  <input type="text" id="formant-ceiling" name="formant_ceiling" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 10000" data-label="Formant ceiling" data-unit="Hz" data-min="2500" data-max="15000">
+                </div>
+                <div class="field">
+                  <label for="num-formants">Number of formants</label>
+                  <input type="text" id="num-formants" name="num_formants" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 3" data-label="Number of formants" data-unit="" data-min="2" data-max="5">
+                </div>
                 <div class="field">
                   <label for="lowest-ceiling">Lowest formant ceiling (Hz)</label>
                   <input type="text" id="lowest-ceiling" name="lowest_ceiling" class="newfave-number" inputmode="numeric" autocomplete="off" placeholder="Default: 3000" data-label="Lowest formant ceiling" data-unit="Hz" data-min="2000" data-max="10000">
@@ -429,8 +429,9 @@
               </div>
               <p class="adv-coming-soon" style="margin: 4px 0 0">With a minimum duration, every vowel at least that long is measured; 40 is as low as it goes unless you change the other settings here. Left blank, new-fave skips vowels under 50 ms and about half of those exactly 50 ms long.</p>
 
-              <h4 class="adv-label adv-group">Output files</h4>
-              <div id="newfave-outputs">
+              <h4 class="adv-group">Output settings</h4>
+              <div id="newfave-outputs" role="group" aria-label="Files to include in your download">
+                <p class="adv-group-note">Files to include in your download:</p>
                 <div class="field-check"><input type="checkbox" id="out-points" value="points" checked><label for="out-points">Points: one measurement per vowel</label></div>
                 <div class="field-check"><input type="checkbox" id="out-tracks" value="tracks" checked><label for="out-tracks">Tracks: formants over the whole vowel</label></div>
                 <div class="field-check"><input type="checkbox" id="out-param" value="param" checked><label for="out-param">DCT coefficients (Hz)</label></div>

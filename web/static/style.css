@@ -395,13 +395,15 @@ textarea:focus {
 .adv-toggle.open .chevron { transform: rotate(90deg); }
 .adv-panel { display: none; background: var(--pc); border: 1px solid var(--pcb); border-radius: 4px; padding: 16px; }
 .adv-panel.open { display: block; }
-.adv-label.adv-group { margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--pcb); }
-.adv-label.adv-group:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+/* Groups of settings within a step's Advanced options */
+.adv-group { margin: 20px 0 12px; padding-top: 18px; border-top: 1px solid var(--pcb); font-size: 12px; font-weight: bold; color: var(--pb); letter-spacing: 0.1em; text-transform: uppercase; line-height: 1.2; }
+.adv-group:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.adv-group-note { margin: 0 0 6px; font-size: 12px; color: var(--pbm); }
+.adv-item { margin-top: 14px; }
 .field-error { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #7a3a20; }
 .field input.has-error, .upload-zone.has-error { border-color: #d4856a; }
 .link-btn { margin-top: 6px; padding: 0; border: none; background: none; font-size: 12px; color: var(--pbm); text-decoration: underline; cursor: pointer; }
 .adv-coming-soon { font-size: 12px; font-style: italic; color: var(--pbl); margin: 0 0 12px; }
-.adv-label { font-size: 10px; font-weight: bold; color: var(--pbm); letter-spacing: 0.05em; text-transform: uppercase; margin: 0 0 10px; }
 .adv-rule { border: none; border-top: 1px solid var(--pcb); margin: 0 0 14px; }
 .field-check { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .field-check label { font-size: 12px; color: var(--pb); margin: 0; cursor: pointer; font-weight: normal; letter-spacing: normal; }

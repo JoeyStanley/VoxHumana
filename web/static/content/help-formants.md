@@ -22,46 +22,6 @@ ceiling, FastTrack tries a range of candidate ceilings and selects the one that 
 most internally consistent formant tracks. This makes it more robust across speakers without 
 manual by-speaker tuning.
 
-### Formant ceiling (Hz)
-
-Sets the highest candidate ceiling FastTrack will try. new-fave tries 40 evenly spaced ceilings
-between 3000 Hz and this value, so the default (10000 Hz) gives a broad search that covers both
-lower- and higher-pitched voices. Because FastTrack picks the best-fitting candidate, a high
-upper limit usually doesn't hurt. You can lower it if you want to constrain the search. For
-example, you can lower it to 5500 Hz for a corpus of lower-pitched voices, where very high
-ceilings tend to merge neighboring formants (such as F1 and F2 in back vowels) into one.
-
-Note: this is the *maximum* ceiling FastTrack will try. Lowering it narrows the search range.
-The lowest candidate is 3000 Hz unless you change it under "FastTrack analysis" in the Advanced
-options, so keep this value well above that.
-
-### Number of formants
-
-Sets how many formants (F1, F2, F3, ...) FastTrack keeps from each candidate analysis and uses
-to judge which ceiling fits best. The default is 3.
-
-This does *not* change the underlying analysis. Every candidate is always analyzed looking for
-5.5 formants below its ceiling (the usual Praat setting), whatever this number is. So raising
-it doesn't help with higher-pitched voices. Raising it to 4 adds F4 to the output, but F4 also
-then counts toward choosing the ceiling. Since F4 is usually tracked less reliably than F1–F3,
-that can make the choice of ceiling worse. Leave it at 3 unless you specifically need F4.
-Decreasing below 3 is probably not useful.
-
-### Why these defaults differ from the FastTrack documentation
-
-If you've read the documentation for [fasttrackpy](https://fasttrackiverse.github.io/fasttrackpy/)
-(the Python version of FastTrack that new-fave is built on), you may have seen different
-defaults: a 7000 Hz ceiling and 4 formants. Those apply when you run fasttrackpy directly.
-new-fave ships its own settings that replace them:
-
-| Setting | fasttrackpy | new-fave |
-|---|---|---|
-| Candidate ceilings | 4000–7000 Hz, 20 steps | 3000–10000 Hz, 40 steps |
-| Number of formants | 4 | 3 |
-
-VoxHumana uses new-fave's settings unless you fill in a field here or in the Advanced options.
-Any field you leave blank keeps new-fave's default.
-
 ### Vowel labels (Advanced)
 
 new-fave relabels MFA's vowels before measuring them. The label ends up in the `label` column of
@@ -182,7 +142,7 @@ within the same word. Turning this off excludes both alike; leaving it on includ
 Choose based on which kind of error matters less for your analysis, or plan to filter specific
 words afterward.
 
-### Where in the vowel to measure (Advanced)
+### Extraction points (Advanced)
 
 `_points.csv` has one measurement per vowel, taken at one moment. This setting chooses that moment.
 It doesn't affect the trajectories in `_tracks.csv`.
@@ -204,7 +164,7 @@ specifics:
 
 The `point_heuristic` column in the output says which rule was used.
 
-### Choosing the best measurement (Advanced)
+### Comparison settings (Advanced)
 
 FastTrack measures each vowel with many different ceilings, and new-fave has to pick one. It starts
 with the smoothest result for each vowel, then compares each vowel with the speaker's others and
@@ -241,12 +201,14 @@ because new-fave 1.3.0 puts their bandwidths on a different scale from the measu
 them with. Reference files are deleted from the server when the job finishes and aren't in your
 download.
 
-### FastTrack analysis (Advanced)
+### FastTrack settings (Advanced)
 
 These control how each vowel is analyzed. Most people can leave them all blank.
 
 | Setting | Default | What it does |
 |---|---|---|
+| Formant ceiling | 10000 Hz | The highest ceiling to try. More below. |
+| Number of formants | 3 | How many formants to keep from each analysis. More below. |
 | Lowest formant ceiling | 3000 Hz | The lowest ceiling to try. With "Formant ceiling," this sets the search range. |
 | Number of ceilings to try | 40 | How many evenly spaced ceilings to try in that range. More is finer but slower. |
 | Smoothing order | 5 | How closely the smoothed track follows the raw one. Higher follows faster movement, and more of the noise. |
@@ -256,6 +218,46 @@ These control how each vowel is analyzed. Most people can leave them all blank.
 A longer window, a longer time step, or a higher smoothing order all need longer vowels to work
 with, and so does a very short window. If your settings can't handle vowels as short as the minimum
 duration, the form says what minimum they need.
+
+### Formant ceiling (Advanced)
+
+Sets the highest candidate ceiling FastTrack will try. new-fave tries 40 evenly spaced ceilings
+between 3000 Hz and this value, so the default (10000 Hz) gives a broad search that covers both
+lower- and higher-pitched voices. Because FastTrack picks the best-fitting candidate, a high
+upper limit usually doesn't hurt. You can lower it if you want to constrain the search. For
+example, you can lower it to 5500 Hz for a corpus of lower-pitched voices, where very high
+ceilings tend to merge neighboring formants (such as F1 and F2 in back vowels) into one.
+
+Note: this is the *maximum* ceiling FastTrack will try. Lowering it narrows the search range.
+The lowest candidate is 3000 Hz unless you change "Lowest formant ceiling," so keep this value well
+above that.
+
+### Number of formants (Advanced)
+
+Sets how many formants (F1, F2, F3, ...) FastTrack keeps from each candidate analysis and uses
+to judge which ceiling fits best. The default is 3.
+
+This does *not* change the underlying analysis. Every candidate is always analyzed looking for
+5.5 formants below its ceiling (the usual Praat setting), whatever this number is. So raising
+it doesn't help with higher-pitched voices. Raising it to 4 adds F4 to the output, but F4 also
+then counts toward choosing the ceiling. Since F4 is usually tracked less reliably than F1–F3,
+that can make the choice of ceiling worse. Leave it at 3 unless you specifically need F4.
+Decreasing below 3 is probably not useful.
+
+### Why these defaults differ from the FastTrack documentation
+
+If you've read the documentation for [fasttrackpy](https://fasttrackiverse.github.io/fasttrackpy/)
+(the Python version of FastTrack that new-fave is built on), you may have seen different
+defaults: a 7000 Hz ceiling and 4 formants. Those apply when you run fasttrackpy directly.
+new-fave ships its own settings that replace them:
+
+| Setting | fasttrackpy | new-fave |
+|---|---|---|
+| Candidate ceilings | 4000–7000 Hz, 20 steps | 3000–10000 Hz, 40 steps |
+| Number of formants | 4 | 3 |
+
+VoxHumana uses new-fave's settings unless you change them in the Advanced options. Any field you
+leave blank keeps new-fave's default.
 
 ### Minimum vowel duration (Advanced)
 
@@ -287,7 +289,7 @@ this setting says. With MFA's 10 ms grid, that means
 reliable than for longer vowels: there are fewer analysis frames to work with, and MFA's
 boundaries are only accurate to about 10 ms, a quarter of a 40 ms vowel.
 
-### Output files (Advanced)
+### Output settings (Advanced)
 
 Uncheck any files you don't need. At least one has to stay checked.
 
