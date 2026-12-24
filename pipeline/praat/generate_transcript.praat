@@ -23,24 +23,17 @@ Remove
 
 procedure show_start_time
 
-	# Numeric version
+	# Round down to a whole second before splitting into minutes and seconds,
+	# so 9.7 is 0:09 and 59.6 is 0:59 (not 0:010 and 0:60).
 	start_time = Get start time of interval: only_tier, i
+	start_time = floor(start_time)
 
 	# Get the minutes
-	min = start_time/60
-	min = floor(min)
-	if min < 1
-		min$ = "0"
-	else
-		min$ = string$(min)
-	endif
+	min$ = string$(start_time div 60)
 
 	# Get the seconds
 	sec = start_time mod 60
-	if sec < 1
-		sec = 0
-	endif
-	sec$ = fixed$(sec, 0)
+	sec$ = string$(sec)
 	if sec < 10
 		sec$ = "0'sec$'"
 	endif
