@@ -11,9 +11,11 @@ MFA is the standard forced alignment tool in linguistics research. It uses an ac
 
 ### Acoustic model
 
-The default **English US — arpa** model is trained on American English and works well for most
-North American data. Additional models for other varieties and languages are planned for future
-releases.
+The default model, **english_us_arpa**, is trained on American English and works well for most
+North American data. There are also models for French, German, Portuguese, and Spanish, which
+aren't tied to a particular variety. Choosing a **Language** in the Transcribe step picks the
+matching model and dictionary for you. See
+[What languages are supported?](#faq/languages) for more about each model.
 
 ### Dictionary
 
@@ -47,5 +49,6 @@ checked it on the VoxHumana website before, your results are the same as if you 
 ### Note on accuracy
 
 Minor transcription errors rarely affect alignment quality. Words not found in the dictionary
-get a guessed pronunciation, which is slightly less reliable. If alignment looks off, inspect
+get a guessed pronunciation, which is slightly less reliable. (In Spanish and Portuguese, they're
+left unaligned unless you add their pronunciations under Advanced options.) If alignment looks off, inspect
 the TextGrid in Praat alongside your audio.

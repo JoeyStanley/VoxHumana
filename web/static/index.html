@@ -26,10 +26,10 @@
       <div class="tagline">Automated Phonetic Processing</div>
     </div>
     <nav class="nav">
-      <a href="#" onclick="showDocs('about'); return false;">About</a>
-      <a href="#" onclick="showDocs('guide'); return false;">User Guide</a>
-      <a href="#" onclick="showDocs('cite'); return false;">Cite</a>
-      <a href="#" onclick="showDocs('faq'); return false;">FAQs</a>
+      <a href="#about">About</a>
+      <a href="#guide">User Guide</a>
+      <a href="#cite">Cite</a>
+      <a href="#faq">FAQs</a>
     </nav>
   </div>
 
@@ -595,10 +595,10 @@
 
     <div class="docs-tab-nav">
       <button class="docs-back-btn" onclick="goBack()">← Back</button>
-      <button id="tabBtn-about" class="docs-tab-btn active" onclick="switchTab('about')">About</button>
-      <button id="tabBtn-guide" class="docs-tab-btn" onclick="switchTab('guide')">User Guide</button>
-      <button id="tabBtn-cite"  class="docs-tab-btn" onclick="switchTab('cite')">Cite</button>
-      <button id="tabBtn-faq"   class="docs-tab-btn" onclick="switchTab('faq')">FAQs</button>
+      <button id="tabBtn-about" class="docs-tab-btn active" onclick="location.hash = 'about'">About</button>
+      <button id="tabBtn-guide" class="docs-tab-btn" onclick="location.hash = 'guide'">User Guide</button>
+      <button id="tabBtn-cite"  class="docs-tab-btn" onclick="location.hash = 'cite'">Cite</button>
+      <button id="tabBtn-faq"   class="docs-tab-btn" onclick="location.hash = 'faq'">FAQs</button>
     </div>
 
     <div class="body">
@@ -607,7 +607,7 @@
       <div id="tab-about" class="tab-panel prose"></div>
       <div id="tab-guide" class="tab-panel prose" style="display:none"></div>
       <div id="tab-cite"  class="tab-panel prose" style="display:none"></div>
-      <div id="tab-faq"   class="tab-panel prose" style="display:none"></div>
+      <div id="tab-faq"   class="tab-panel" style="display:none"></div>
 
         </div><!-- /.body -->
   </div><!-- /#state-docs -->
@@ -661,12 +661,14 @@
     if (_cache[path]) return _cache[path];
     const res = await fetch(path);
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
-    let html = marked.parse(await res.text());
-    // open external links in a new tab
-    html = html.replace(/<a href="(https?:\/\/[^"]+)"/g,
-                        '<a href="$1" target="_blank" rel="noopener"');
+    const html = externalLinksInNewTab(marked.parse(await res.text()));
     _cache[path] = html;
     return html;
+  }
+
+  function externalLinksInNewTab(html) {
+    return html.replace(/<a href="(https?:\/\/[^"]+)"/g,
+                        '<a href="$1" target="_blank" rel="noopener"');
   }
 
   // ─── State ────────────────────────────────────────────────────────────────────
@@ -3002,6 +3004,7 @@
     if (!d && state === 'running') startFunMessages(); else stopFunMessages();
     if (!d && state === 'form') refreshQueueStatus();
     updateTabTitle();
+    if (!d) document.querySelector('.shell').classList.remove('wide');
     // Show track only during processing/results, never on the form or docs
     const showTrack = !d && state !== 'form';
     document.getElementById('pipeline-track').style.display = showTrack ? '' : 'none';
@@ -3020,15 +3023,34 @@
     }
   }
 
-  function showDocs(tab) {
+  // The docs pages are addressed by the URL's hash (#guide, #faq, or
+  // #faq/<question id>), so they can be linked to, and the browser's Back
+  // button works. Anything else means the form or the current job.
+  function showPageFromHash() {
+    const [tab, questionId] = location.hash.slice(1).split('/');
+    if (!Object.hasOwn(TAB_PATHS, tab)) {
+      if (inDocs) leaveDocs();
+      return;
+    }
+    closeDrawer();
     inDocs = true;
     showState(appViewState);
-    switchTab(tab);
+    switchTab(tab, questionId);
+  }
+  window.addEventListener('hashchange', showPageFromHash);
+
+  function leaveDocs() {
+    inDocs = false;
+    showState(appViewState);
   }
 
   function goBack() {
-    inDocs = false;
-    showState(appViewState);
+    clearHash();
+    leaveDocs();
+  }
+
+  function clearHash() {
+    if (location.hash) history.pushState(null, '', location.pathname + location.search);
   }
 
   // `cancelled`: the job was stopped on purpose, so there's no failure to
@@ -3124,16 +3146,19 @@
     btn.disabled    = false;
     btn.textContent = 'Submit';
 
+    clearHash();
     inDocs = false;
     showState('form');
   }
 
   // ─── Docs tabs ────────────────────────────────────────────────────────────────
-  async function switchTab(tab) {
+  async function switchTab(tab, questionId) {
+    document.querySelector('.shell').classList.toggle('wide', tab === 'faq');
     ['about', 'guide', 'cite', 'faq'].forEach(t => {
       document.getElementById('tab-' + t).style.display = t === tab ? '' : 'none';
       document.getElementById('tabBtn-' + t).classList.toggle('active', t === tab);
     });
+    if (tab === 'faq') return showFaq(questionId);
     const el = document.getElementById('tab-' + tab);
     if (el.dataset.loaded) return;
     el.innerHTML = '<p class="content-loading">Loading…</p>';
@@ -3142,6 +3167,122 @@
       el.dataset.loaded = 'true';
     } catch (e) {
       el.innerHTML = '<p class="content-error">Could not load content.</p>';
+    }
+  }
+
+  // ─── FAQ ──────────────────────────────────────────────────────────────────────
+  // Built from content/faq.md: each "## " heading is a topic and each "### "
+  // heading a question. The comment at the top of that file explains the format.
+  let faqQuestions = null;  // [{ id, topic, titleHtml, answerHtml, searchText }]
+  let faqWantedId  = null;  // the question in the URL, which can change while faq.md loads
+
+  function parseFaq(md) {
+    const questions = [];
+    let topic = '', current = null;
+    for (const token of marked.lexer(md)) {
+      if (token.type === 'heading' && token.depth <= 2) {
+        topic = token.text;
+        current = null;
+      } else if (token.type === 'heading' && token.depth === 3) {
+        const [, title, id] = token.text.match(/^(.*?)\s*(?:\{#([\w-]+)\})?$/);
+        current = {
+          topic, title, tokens: [],
+          id: id || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+        };
+        questions.push(current);
+      } else if (current) {
+        current.tokens.push(token);
+      }
+    }
+    return questions.map(q => ({
+      id: q.id,
+      topic: q.topic,
+      titleHtml: marked.parseInline(q.title),
+      answerHtml: externalLinksInNewTab(marked.parser(q.tokens)),
+      searchText: (q.title + ' ' + q.tokens.map(t => t.raw).join(' ')).toLowerCase(),
+    }));
+  }
+
+  async function showFaq(questionId) {
+    faqWantedId = questionId;
+    const el = document.getElementById('tab-faq');
+    if (!faqQuestions) {
+      el.innerHTML = '<p class="content-loading">Loading…</p>';
+      try {
+        // no-cache: check for a newer faq.md, so a link to a new question works
+        const res = await fetch(TAB_PATHS.faq, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const questions = parseFaq(await res.text());
+        if (!questions.length) throw new Error('No questions in faq.md');
+        if (!faqQuestions) buildFaq(el, questions);
+      } catch (e) {
+        el.innerHTML = '<p class="content-error">Could not load content.</p>';
+        return;
+      }
+    }
+    const asked = faqQuestions.find(q => q.id === faqWantedId);
+    const shown = asked || faqQuestions[0];
+    // Narrow screens show either the list or one answer, never both.
+    el.querySelector('.faq').classList.toggle('reading', !!asked);
+    el.querySelectorAll('.faq-q').forEach(a => {
+      if (a.dataset.id === shown.id) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    });
+    el.querySelector('.faq-title').innerHTML  = shown.titleHtml;
+    el.querySelector('.faq-answer').innerHTML = shown.answerHtml;
+    const copyBtn = el.querySelector('.faq-copy');
+    copyBtn.dataset.id  = shown.id;
+    copyBtn.textContent = 'Copy link';
+    // If the reader had scrolled down, start the new answer from its top.
+    const card = el.querySelector('.faq-card');
+    const top  = card.getBoundingClientRect().top;
+    if (asked && inDocs && (top < 0 || top > window.innerHeight / 2)) card.scrollIntoView();
+  }
+
+  function buildFaq(el, questions) {
+    faqQuestions = questions;
+    const topics = [...new Set(questions.map(q => q.topic))];
+    el.innerHTML = `
+      <div class="faq">
+        <nav class="faq-nav" aria-label="Questions">
+          <input type="search" class="faq-search" placeholder="Search questions and answers" aria-label="Search questions and answers">
+          ${topics.map(topic => `
+            <div class="faq-topic">
+              <div class="faq-topic-name">${marked.parseInline(topic)}</div>
+              ${questions.filter(q => q.topic === topic).map(q =>
+                `<a class="faq-q" href="#faq/${q.id}" data-id="${q.id}">${q.titleHtml}</a>`).join('')}
+            </div>`).join('')}
+          <p class="faq-none" role="status" hidden>No questions match that search.</p>
+        </nav>
+        <div class="faq-main">
+          <a class="faq-all" href="#faq">← All questions</a>
+          <article class="faq-card">
+            <h2 class="faq-title"></h2>
+            <div class="faq-answer prose"></div>
+            <button type="button" class="faq-copy" onclick="copyFaqLink(this)">Copy link</button>
+          </article>
+        </div>
+      </div>`;
+    el.querySelector('.faq-search').addEventListener('input', e => filterFaq(el, e.target.value));
+  }
+
+  // Show the questions whose title or answer contains every word typed.
+  function filterFaq(el, text) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits  = new Set(faqQuestions.filter(q => words.every(w => q.searchText.includes(w))).map(q => q.id));
+    el.querySelectorAll('.faq-q').forEach(a => { a.hidden = !hits.has(a.dataset.id); });
+    el.querySelectorAll('.faq-topic').forEach(t => { t.hidden = !t.querySelector('.faq-q:not([hidden])'); });
+    el.querySelector('.faq-none').hidden = hits.size > 0;
+  }
+
+  async function copyFaqLink(btn) {
+    const url = `${location.origin}${location.pathname}#faq/${btn.dataset.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = 'Link copied';
+    } catch (e) {
+      // The clipboard is blocked (it needs https), so show the link to copy by hand
+      btn.textContent = url;
     }
   }
 
@@ -3348,6 +3489,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshQueueStatus(); });
 
   // ─── Bootstrap ────────────────────────────────────────────────────────────────
+  showPageFromHash();
   vxhRecoverOnLoad();
   refreshQueueStatus();
 </script>

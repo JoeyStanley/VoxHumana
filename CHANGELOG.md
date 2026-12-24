@@ -4,9 +4,14 @@ All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
 ### Fixed
-- **Files added under "Process additional files" after reloading the page, or from a new tab, ran with the default settings** instead of the settings of the job above, as the page promised. That included which steps to run and the class code. The settings are now saved in your browser with the job and used for the files you add. The transcription hint, typed pronunciations, and FAVE-extract speaker name aren't saved, since they may name people, and uploaded settings files can't be. If the job used any of those, the page says so and doesn't let you add files to it; "Start over" brings back the form with the job's other settings filled in.
+- Files added under "Process additional files" after reloading the page, or from a new tab, ran with the default settings instead of the settings of the job above, as the page promised. That included which steps to run and the class code. The settings are now saved in your browser with the job and used for the files you add. The transcription hint, typed pronunciations, and FAVE-extract speaker name aren't saved, since they may name people, and uploaded settings files can't be. If the job used any of those, the page says so and doesn't let you add files to it; "Start over" brings back the form with the job's other settings filled in.
 - After reloading the page, "Start over" and "Submit another file" bring back the form with the job's settings, as they already did without a reload. Before, the form went back to the defaults. The saved settings, including the class code and FAVE-extract's High/Low voice choice, stay in your browser until you download or dismiss the job.
 - Some start times in the transcript's `*_lines.txt` file were written wrong, such as `0:010` or `0:60`, when an utterance began less than half a second before :10 or a new minute. Start times are now rounded down to the second, so many will be one second earlier than before.
+### Added
+- Every FAQ question has its own link (such as `#faq/queue`), so you can send someone straight to an answer. The other documentation pages have links too (`#about`, `#guide`, `#cite`), and the browser's Back button now works between them.
+- The FAQ page has a search box that looks through both questions and answers.
+### Changed
+- The FAQ page is wider and shows one answer at a time, with all the questions listed by topic on the left, instead of one long page.
 
 ## [0.20.0] - 2026-12-23
 ### Added

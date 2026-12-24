@@ -1019,3 +1019,103 @@ textarea:focus {
 /* Loading / error states for async content */
 .content-loading { color: var(--pbl) !important; font-style: italic; }
 .content-error   { color: #c4603a   !important; }
+
+/* ─── FAQ: question list on the left, one answer on the right ───── */
+/* clip, not hidden: hidden would stop the question list from sticking */
+.shell.wide { max-width: 1040px; overflow: clip; }
+/* The closed help drawer's shadow shows along the right edge; the FAQ has no drawer */
+.shell.wide .drawer { display: none; }
+#tab-faq { margin: -24px -28px -28px; padding: 0; } /* cancels .body's padding */
+#tab-faq > p { padding: 24px 28px; font-size: 12px; }
+.faq {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  min-height: 480px;
+  background: linear-gradient(to right, var(--pc) 309px, var(--pcb) 309px, var(--pcb) 310px, white 310px);
+}
+.faq-nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  overflow-y: auto;
+  padding: 20px 0;
+  margin-right: 1px;
+}
+.faq-search {
+  display: block;
+  width: calc(100% - 36px);
+  margin: 0 18px 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--pcb);
+  border-radius: 4px;
+  background: white;
+  font-size: 13px;
+  font-family: Arial, sans-serif;
+  color: var(--pd);
+  outline: none;
+}
+.faq-search:focus { border-color: var(--pg); box-shadow: 0 0 0 3px rgba(201,168,76,0.12); }
+.faq-topic-name {
+  padding: 14px 18px 5px;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.06em;
+  color: var(--pbm);
+}
+.faq-q {
+  display: block;
+  padding: 7px 18px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--pb);
+  text-decoration: none;
+}
+.faq-q[hidden] { display: none; }
+.faq-q:hover { background: #f1e9da; }
+.faq-q[aria-current] { background: var(--pb); color: white; }
+.faq-q:focus-visible { outline: 2px solid var(--pg); outline-offset: -2px; }
+.faq-none { padding: 10px 18px; font-size: 13px; color: var(--pbm); }
+.faq-main { padding: 32px 36px; }
+.faq-all { display: none; margin-bottom: 14px; font-size: 13px; color: var(--pbm); }
+.faq-card { border: 1px solid var(--pcb); border-radius: 6px; padding: 26px 30px; scroll-margin-top: 16px; }
+.faq-title {
+  margin-bottom: 14px;
+  font: italic normal 22px/1.3 Georgia, serif;
+  color: var(--pb);
+}
+.faq-answer p, .faq-answer ul, .faq-answer ol { font-size: 14px; line-height: 1.7; }
+.faq-answer code, .faq-answer pre { font-size: 12.5px; }
+.faq-answer table { font-size: 13px; }
+.faq-copy {
+  margin-top: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-family: Arial, sans-serif;
+  color: var(--pbm);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: pointer;
+}
+.faq-copy:hover { color: var(--pb); }
+
+/* Phones: the list, or one answer with a link back to the list */
+@media (max-width: 760px) {
+  .faq { display: block; min-height: 0; background: none; }
+  .faq-nav { position: static; max-height: none; margin: 0; background: var(--pc); }
+  .faq-q { padding-top: 11px; padding-bottom: 11px; }
+  .faq:not(.reading) .faq-q[aria-current] { background: none; color: var(--pb); }
+  .faq.reading .faq-nav, .faq:not(.reading) .faq-main { display: none; }
+  .faq-main { padding: 20px 16px; }
+  .faq-card { padding: 20px 18px; }
+  .faq-all { display: inline-block; }
+  .faq-answer table { display: block; overflow-x: auto; }
+  .faq-answer td:last-child { min-width: 180px; }
+  .shell.wide .docs-tab-nav { padding: 0 8px; overflow-x: auto; overflow-y: hidden; }
+  .shell.wide .docs-back-btn { padding-right: 8px; margin-right: 2px; }
+  .shell.wide .docs-tab-btn { padding: 10px 6px; margin-bottom: 0; letter-spacing: 0.02em; white-space: nowrap; }
+}

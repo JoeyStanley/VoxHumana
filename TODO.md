@@ -16,6 +16,57 @@ with no inter-speaker variation).
 
 ---
 
+## Multiple speakers in one recording
+
+Let people upload a TextGrid with one tier per speaker, and align and measure each speaker
+separately. Right now VoxHumana treats every recording as one speaker (discussed 2026-12-23).
+
+**What the tools can do**
+- **Whisper** transcribes everyone but doesn't say who's talking. VoxHumana puts all of its text
+  in one `utterances` tier (`pipeline/convert_whisper_to_textgrid.py`).
+- **MFA** already reads each tier as a separate speaker, adapts to each one, and returns word and
+  phone tiers for each
+  ([docs](https://montreal-forced-aligner.readthedocs.io/en/latest/user_guide/corpus_structure.html)).
+- **new-fave** can measure one, several, or all of the speakers in a TextGrid. VoxHumana already
+  passes `speakers="all"`, and new-fave has a `group` column for telling speakers apart.
+- **FAVE-extract** needs a voice type (high or low) for each speaker, so it could stay
+  single-speaker at first.
+
+**Why it matters:** in an interview, both people's vowels end up in one output with nothing
+saying who said what. MFA adapts to a blend of the voices, and new-fave compares each vowel with
+others that share its label, so one person's vowels can affect the other's measurements.
+
+**What stands in the way**
+- `web/app.py` trims an uploaded TextGrid to one tier before alignment
+  (`extract_utterance_tier()` in `pipeline/tier_selection.py`). The form's tier pickers, including
+  the ones for additional files, only allow one choice.
+- `pipeline/extract_with_newfave.py` stops unless there are exactly 2 tiers, and
+  `extract_word_phone_tiers()` keeps just one word and one phone tier (Extract-only uploads).
+- `combine_textgrids.praat` takes tiers 1 and 2 as words and phones, and
+  `combine_preliquid_sequences.praat` handles one word/phone pair.
+- The script in the processing log for repeating a new-fave run also has to handle more tiers.
+
+**Decide first**
+- Should people choose which tiers are speakers? Uploads often have extra tiers, such as notes.
+- One set of output files with a speaker column, or separate files for each speaker?
+- Should they be able to align everyone but measure only some, such as leaving out the interviewer?
+- What to do with overlapping speech. new-fave finds overlaps by comparing speakers' tiers, so the
+  "Include vowels during overlapping speech" option (removed because it did nothing with one
+  speaker) could come back.
+- Stereo files: MFA links the first half of the tiers to the left channel and the second half to
+  the right, but VoxHumana gives it a mono mix. Using the channels could help when each speaker
+  has their own.
+
+**Before releasing:** test with a real two-person interview, and compare with running each
+speaker's tier separately. Then update the FAQ (`#faq/multiple-speakers`), the TextGrid and audio
+help pages, and the single-speaker note above.
+
+**Separate and much harder:** working out who's talking automatically (diarization). MFA has
+[`mfa diarize_speakers`](https://montreal-forced-aligner.readthedocs.io/en/latest/user_guide/corpus_creation/diarize_speakers.html),
+but its docs say to run it "in a very supervised manner."
+
+---
+
 ## MFA: custom dictionaries — end-to-end testing and per-language help
 
 The custom-pronunciation options (the `oov_mode` control in the Alignment step's Advanced

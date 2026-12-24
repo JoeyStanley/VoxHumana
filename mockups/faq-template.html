@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ layout mockups</title>
+<style>/*SITE_CSS*/</style>
+<style>
+/* mockup switcher, not part of the design */
+.mock { position: fixed; inset: 0 0 auto 0; z-index: 50; background: #1e1209; color: #e8d5a3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 8px 12px; font-size: 12px; }
+.mock button { font: inherit; padding: 6px 12px; border: 1px solid #7a4a2a; border-radius: 4px; background: none; color: inherit; cursor: pointer; }
+.mock button[aria-pressed=true] { background: #e8d5a3; color: #1e1209; font-weight: bold; }
+html { padding: 0; }
+body { padding-top: 76px; }
+.shell { max-width: 1040px; }
+body.view-current .shell { max-width: 700px; }
+
+/* shared */
+#faq button { font-family: inherit; cursor: pointer; }
+#faq button:focus-visible, #faq input:focus-visible { outline: 2px solid var(--pg); outline-offset: 2px; }
+.answer p, .answer ul, .answer ol { font-size: 14px; line-height: 1.7; }
+.answer code, .answer pre { font-size: 12.5px; }
+.answer { max-width: 68ch; }
+.q-title { font: italic 22px/1.3 Georgia, serif; color: var(--pb); margin-bottom: 14px; text-wrap: balance; }
+.group-name { font-size: 11px; font-weight: bold; letter-spacing: .06em; color: var(--pbm); }
+.back { display: none; background: none; border: 0; color: var(--pbm); font-size: 13px; padding: 0 0 14px; text-decoration: underline; }
+.search { width: 100%; padding: 9px 11px; font: 13px Arial, sans-serif; border: 1px solid var(--pcb); border-radius: 4px; background: #fff; color: var(--pd); }
+.none { font-size: 13px; color: var(--pbm); padding: 10px 0; }
+
+/* A: question list + one answer */
+.a { display: grid; grid-template-columns: 310px minmax(0, 1fr); min-height: 560px; }
+.a-nav { background: var(--pc); border-right: 1px solid var(--pcb); padding: 20px 0; }
+.a-nav .search-wrap { padding: 0 18px 6px; }
+.a-nav .group-name { padding: 14px 18px 5px; }
+.a-nav .none { padding: 10px 18px; }
+.a-q { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 18px; font-size: 13px; line-height: 1.4; color: var(--pb); }
+.a-q:hover { background: #f1e9da; }
+.a-q[aria-current=true] { background: var(--pb); color: #fff; }
+.a-main { padding: 32px 36px; }
+.a-card { border: 1px solid var(--pcb); border-radius: 6px; padding: 26px 30px; }
+
+/* B: topics + expandable boxes */
+.b { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 560px; }
+.b-nav { background: var(--pc); border-right: 1px solid var(--pcb); padding: 24px 0; }
+.b-t { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; padding: 11px 18px; font-size: 13px; color: var(--pb); text-align: left; }
+.b-t:hover { background: #f1e9da; }
+.b-t[aria-current=true] { background: var(--pb); color: #fff; }
+.b-main { padding: 28px 32px; }
+.b-box { border: 1px solid var(--pcb); border-radius: 6px; margin-bottom: 12px; }
+.b-box summary { cursor: pointer; padding: 15px 18px; font-size: 14px; font-weight: bold; color: var(--pb); border-radius: 6px; }
+.b-box summary:hover { background: var(--pc); }
+.b-box .answer { padding: 4px 18px 20px; }
+
+/* C: card grid, then one answer */
+.c { padding: 28px 32px 32px; min-height: 560px; }
+.c .search { max-width: 420px; }
+.c .group-name { margin: 24px 0 10px; }
+.c-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.c-card { text-align: left; border: 1px solid var(--pcb); border-radius: 6px; background: var(--pc); padding: 16px; font-size: 14px; line-height: 1.4; color: var(--pb); min-height: 84px; display: flex; align-items: flex-start; }
+.c-card:hover { border-color: var(--pbl); background: #fff; }
+.c .back { display: block; }
+
+@media (max-width: 760px) {
+  body { padding: 100px 10px 30px; }
+  .docs-tab-nav { overflow: auto hidden; padding: 0 8px; } .docs-tab-btn { white-space: nowrap; padding: 10px 9px; margin-bottom: 0; }
+  .c-grid { grid-template-columns: 1fr; } .c-card { min-height: 0; }
+  .header { flex-wrap: wrap; gap: 12px; }
+  .a, .b { display: block; min-height: 0; }
+  .a-nav, .b-nav { border-right: 0; }
+  .a.reading .a-nav, .a:not(.reading) .a-main { display: none; }
+  .a-q { padding-top: 11px; padding-bottom: 11px; }
+  .a .back { display: block; }
+  .a-main, .b-main, .c { padding: 20px 16px; }
+  .a-card { padding: 20px 18px; }
+  .b-nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 16px; border-bottom: 1px solid var(--pcb); }
+  .b-t { width: auto; border: 1px solid var(--pcb); border-radius: 4px; }
+}
+</style>
+</head>
+<body>
+<div class="mock" role="group" aria-label="Choose a mockup">
+  <button data-v="current">Current</button><button data-v="a">A: Question list</button><button data-v="b">B: Topics</button><button data-v="c">C: Cards</button>
+</div>
+<div class="shell">
+  <div class="accent-bar"></div>
+  <!--CHROME-->
+  <div class="docs-tab-nav"><button class="docs-back-btn">← Back</button><button class="docs-tab-btn">About</button><button class="docs-tab-btn">User Guide</button><button class="docs-tab-btn">Cite</button><button class="docs-tab-btn active">FAQs</button></div>
+  <div id="faq"></div>
+  <!--FOOTER-->
+</div>
+<script>/*MARKED*/</script>
+<script>
+const MD = "__FAQ__";
+// Every "### " heading in faq.md is one question. Topics are assigned here for the mockup only.
+const TOPICS = [
+  ['Preparing your files', ['My file is larger', 'What languages', 'Can VoxHumana handle']],
+  ['Wait times and the queue', ['Processing is taking', 'How does the queue', 'Can I cancel']],
+  ['Understanding your results', ['What do the output', 'What is a TextGrid', 'My transcription has']],
+  ['Privacy and running locally', ['Is my audio', 'Can I run']],
+];
+const QS = MD.split(/^### /m).slice(1).map((s, i) => {
+  const nl = s.indexOf('\n'), title = s.slice(0, nl).trim(), body = s.slice(nl + 1);
+  const topic = TOPICS.findIndex(t => t[1].some(p => title.startsWith(p)));
+  const html = marked.parse(body).replace(/<a href="http/g, '<a target="_blank" rel="noopener" href="http');
+  return { i, title, html, topic: topic < 0 ? 0 : topic, text: (title + ' ' + body).toLowerCase() };
+});
+const el = document.getElementById('faq');
+let view = 'a', q = QS.find(x => x.topic === 0).i, topic = 0, term = '', reading = false;
+const grouped = fn => {
+  const hits = QS.filter(x => x.text.includes(term.toLowerCase().trim()));
+  if (!hits.length) return '<p class="none">No questions match that search.</p>';
+  return TOPICS.map((t, k) => { const g = hits.filter(x => x.topic === k); return g.length ? fn(t[0], g) : ''; }).join('');
+};
+const lists = {
+  a: () => grouped((n, g) => `<div class="group-name">${n}</div>` + g.map(x => `<button class="a-q" data-q="${x.i}" aria-current="${x.i === q}">${x.title}</button>`).join('')),
+  c: () => grouped((n, g) => `<div class="group-name">${n}</div><div class="c-grid">` + g.map(x => `<button class="c-card" data-q="${x.i}">${x.title}</button>`).join('') + '</div>'),
+};
+const search = () => `<input class="search" type="search" placeholder="Search questions and answers" aria-label="Search questions and answers" value="${term.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
+const answer = () => `<button class="back">← All questions</button><article class="a-card"><h2 class="q-title">${QS[q].title}</h2><div class="prose answer">${QS[q].html}</div></article>`;
+const views = {
+  current: () => `<div class="body prose">${marked.parse(MD)}</div>`,
+  a: () => `<div class="a ${reading ? 'reading' : ''}"><nav class="a-nav" aria-label="Questions"><div class="search-wrap">${search()}</div><div id="list">${lists.a()}</div></nav><div class="a-main">${answer()}</div></div>`,
+  b: () => `<div class="b"><nav class="b-nav" aria-label="Topics">${TOPICS.map((t, k) => `<button class="b-t" data-t="${k}" aria-current="${k === topic}"><span>${t[0]}</span><span>${QS.filter(x => x.topic === k).length}</span></button>`).join('')}</nav><div class="b-main"><h2 class="q-title">${TOPICS[topic][0]}</h2>${QS.filter(x => x.topic === topic).map((x, n) => `<details class="b-box" ${n ? '' : 'open'}><summary>${x.title}</summary><div class="prose answer">${x.html}</div></details>`).join('')}</div></div>`,
+  c: () => `<div class="c">${reading ? answer() : search() + `<div id="list">${lists.c()}</div>`}</div>`,
+};
+function draw() {
+  document.body.className = 'view-' + view;
+  el.innerHTML = views[view]();
+  document.querySelectorAll('.mock button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.v) { view = b.dataset.v; reading = false; term = ''; draw(); scrollTo(0, 0); }
+  else if (b.dataset.q) { const i = b.dataset.q; q = +i; reading = true; draw(); (el.querySelector(`.a-q[data-q="${i}"]`) || el.querySelector('.back')).focus({ preventScroll: true }); }
+  else if (b.dataset.t) { topic = +b.dataset.t; draw(); el.querySelector(`[data-t="${topic}"]`).focus({ preventScroll: true }); }
+  else if (b.classList.contains('back')) { reading = false; draw(); }
+});
+el.addEventListener('input', e => { if (e.target.matches('.search')) { term = e.target.value; document.getElementById('list').innerHTML = lists[view](); } });
+draw();
+</script>
+</body></html>

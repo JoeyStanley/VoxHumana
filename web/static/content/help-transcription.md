@@ -1,13 +1,17 @@
 ### About Whisper
 
 Whisper is OpenAI's automatic speech recognition system, trained on 680,000 hours of
-multilingual audio. It is state-of-the-art for general transcription, particularly on
-nonstandard speech.
+multilingual audio. It handles accents and background noise better than many other systems, but it
+isn't equally accurate for everyone. Accuracy varies by accent, dialect, and demographic group, and
+Whisper sometimes writes words that nobody said, so check your transcript, especially if your
+speakers use a nonstandard variety. OpenAI's
+[model card](https://github.com/openai/whisper/blob/main/model-card.md) has more about its limitations.
 
 ### Language
 
-VoxHumana can transcribe and force-align recordings in English, French, German, Portuguse, and Spanish, 
-with more languages coming soon. For now, formant extraction is only supported for English.
+VoxHumana can transcribe, force-align, and extract formants from recordings in English, French, German,
+Portuguese, and Spanish, with more languages coming soon. (FAVE-extract, the older of the two formant
+extractors, only works for English.) See [What languages are supported?](#faq/languages) for more.
 
 ### Transcription hint
 

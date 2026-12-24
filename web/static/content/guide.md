@@ -12,7 +12,8 @@ next to "Audio file" for tips on large files and supported formats.
 
 ### Step 2: Configure transcription
 
-Leave **Language** on Auto-detect for most recordings. Choose a **Whisper model**: Small is
+Set **Language** to the language spoken in your recording (the default is English). This also picks
+the matching alignment model and dictionary. Then choose a **Whisper model**: Small is
 the default because it is the fastest on the VoxHumana server. Turbo is more accurate but
 slower. See the **?** button for a full speed–accuracy comparison.
 
@@ -24,7 +25,24 @@ of what forced alignment does and when you might need different settings.
 
 ### Step 4: Configure formant extraction
 
-**These options are coming soon.**
+By default, VoxHumana measures vowels with **new-fave**, which finds a suitable formant ceiling for
+each vowel on its own. You don't need to set anything here, and the defaults are a good place to start.
+
+If you want more control, open **Advanced options**. All of them are optional:
+
+- **Vowel labels:** Labov-style classes (the default for English), Philadelphia classes, MFA's own
+  labels, or your own rules.
+- **Where in the vowel to measure:** by default, about a third of the way through most vowels. You
+  can choose a different point or upload your own rules.
+- **Choosing the best measurement:** how new-fave decides between possible measurements of a vowel.
+- **FastTrack analysis:** technical settings, such as the range of formant ceilings to try and the
+  shortest vowel to measure.
+- **Output files:** which files to include in your download.
+
+The other extraction method, **FAVE-extract**, is there for comparing with older FAVE or DARLA
+results. It only works for English, and you'll need to choose a voice type (high or low).
+
+See the **?** button for an explanation of every setting.
 
 ### Submit and wait
 
