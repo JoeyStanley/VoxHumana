@@ -3,9 +3,6 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
-### Changed
-- "Formant ceiling" and "Number of formants" are now with the other FastTrack settings under the formant step's Advanced options. Most people don't need them, and they were confusing to beginners. They work the same as before.
-- The formant step's Advanced options have clearer headers: Vowel transcription, Extraction points, Comparison settings, FastTrack settings, and Output settings.
 
 ## [0.21.0] - 2026-12-24
 ### Fixed
@@ -17,6 +14,8 @@ All notable changes to VoxHumana will be documented here.
 - The FAQ page has a search box that looks through both questions and answers.
 ### Changed
 - The FAQ page is wider and shows one answer at a time, with all the questions listed by topic on the left, instead of one long page.
+- "Formant ceiling" and "Number of formants" are now with the other FastTrack settings under the formant step's Advanced options. Most people don't need them, and they were confusing to beginners. They work the same as before.
+- The formant step's Advanced options have clearer headers: Vowel transcription, Extraction points, Comparison settings, FastTrack settings, and Output settings.
 
 ## [0.20.0] - 2026-12-23
 ### Added
