@@ -24,8 +24,9 @@ from itertools import zip_longest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
+from urllib.parse import quote
 
-from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException, Header
+from fastapi import Depends, FastAPI, Request, UploadFile, File, Form, HTTPException, Header
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -90,7 +91,9 @@ _PYPROJECT_TOML = Path(__file__).parent.parent / "pyproject.toml"
 
 @asynccontextmanager
 async def _lifespan(app):
+    cleanup = asyncio.create_task(_clean_up_hourly())
     yield
+    cleanup.cancel()
     # Shutting down (e.g. a deploy restart): kill the running job's step so
     # the process can exit promptly instead of waiting out a long Whisper
     # run, and don't start any more queued jobs on the way out.
@@ -123,6 +126,16 @@ DEFAULT_WHISPER_MODEL = "small"
 
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GB
 MAX_OOV_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB — a plain-text pronunciation dictionary, not audio
+MAX_TEXTGRID_BYTES = 50 * 1024 * 1024  # 50 MB; 8 hours of aligned phones is about 35 MB
+# The page allows 8 hours of audio and 200 added files at once (see
+# MAX_TOTAL_AUDIO_SECONDS and MAX_BATCH_FILE_COUNT in index.html). These are the
+# limits that count. A small compressed file can hold days of silence, enough to
+# fill the disk or the memory once it's decoded.
+MAX_AUDIO_SECONDS = 8 * 3600
+MAX_CONVERTED_BYTES = 6 * 1024 ** 3    # 8 hours of CD-quality stereo is 5.1 GB
+MAX_JOBS_PER_SUBMITTER = 250           # waiting or running
+MAX_JOBS_TOTAL = 1000
+MIN_FREE_DISK_BYTES = 5 * 1024 ** 3    # refuse new jobs below this
 _OOV_DICT_EXTENSIONS = {".txt", ".dict"}
 JOB_RETENTION_HOURS = 72
 
@@ -206,6 +219,9 @@ class _JobRun:
 
 _job_runs: dict[str, _JobRun] = {}
 
+# Jobs still being uploaded and checked, so not in `jobs` yet.
+_submitting: set[str] = set()
+
 # submitter_id from the browser: letters, digits, hyphens (a UUID in practice).
 _SUBMITTER_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
@@ -239,16 +255,53 @@ _ORGAN_STOPS = [
 ]
 
 
-def _generate_job_id() -> str:
-    """Return a unique job ID in the form YYMMDD_Stop1_Stop2.
+def _generate_job_id(stops: int = 2) -> str:
+    """Return a job ID in the form YYMMDD_Stop1_Stop2, with distinct random stops.
 
-    Draws two distinct organ stops at random. The caller should check for
-    collisions against the jobs dict and retry if needed (extremely rare).
+    Not necessarily unused: see _new_job_dir.
     """
     from datetime import date
     datestamp = date.today().strftime("%y%m%d")
-    stop1, stop2 = random.sample(_ORGAN_STOPS, 2)
-    return f"{datestamp}_{stop1}_{stop2}"
+    return "_".join([datestamp, *random.sample(_ORGAN_STOPS, stops)])
+
+
+def _new_job_dir() -> tuple[str, Path]:
+    """Pick an unused job ID, create its folder, and mark it as being submitted.
+
+    The folder must not exist yet. After a restart `jobs` is empty but earlier
+    jobs' results are still on disk, and a new job that reused one of those
+    folders would include someone else's files in its download.
+    """
+    tries = 0
+    while True:
+        # There are about 4,000 two-stop IDs a day. If they run low, use three.
+        job_id = _generate_job_id(2 if tries < 50 else 3)
+        tries += 1
+        if job_id in jobs or job_id in _submitting:
+            continue
+        try:
+            (JOBS_DIR / job_id).mkdir(parents=True)
+        except FileExistsError:
+            continue
+        _submitting.add(job_id)
+        return job_id, JOBS_DIR / job_id
+
+
+async def _track_submission():
+    """Dependency for create_job: gives it a dict to put its job ID in.
+
+    If the submission fails for any reason, including an unexpected error,
+    whatever it had saved is deleted.
+    """
+    submission: dict = {}
+    try:
+        yield submission
+    finally:
+        job_id = submission.get("job_id")
+        if job_id:
+            if job_id not in jobs:
+                await asyncio.to_thread(shutil.rmtree, JOBS_DIR / job_id, ignore_errors=True)
+            _submitting.discard(job_id)
 
 
 # Class codes give a class's jobs queue priority during a time window. They
@@ -285,7 +338,7 @@ ADMIN_TOKEN = _load_or_create_admin_token()
 def _require_admin(authorization: Optional[str]) -> None:
     """Raise 401 unless the request carries `Authorization: Bearer <admin token>`."""
     supplied = (authorization or "").removeprefix("Bearer ").strip()
-    if not supplied or not secrets.compare_digest(supplied, ADMIN_TOKEN):
+    if not supplied or not secrets.compare_digest(supplied.encode(), ADMIN_TOKEN.encode()):
         raise HTTPException(status_code=401, detail="Invalid admin token.")
 
 
@@ -323,10 +376,14 @@ def _sanitize_stem(filename: str) -> str:
     return stem[:40] or "audio"
 
 
+# Working folders that can hold copies of the audio or the user's own files.
+_INTERMEDIATE_DIRS = ("mfa_corpus", "mfa_temp", "mfa_oov", "newfave_reference")
+
+
 def _cleanup_intermediates(job_dir: Path, audio_path: Path) -> None:
     """Delete large files that are no longer needed once the pipeline finishes."""
     audio_path.unlink(missing_ok=True)
-    for dirname in ("mfa_corpus", "mfa_temp", "mfa_oov", "newfave_reference"):
+    for dirname in _INTERMEDIATE_DIRS:
         d = job_dir / dirname
         if d.exists():
             shutil.rmtree(d)
@@ -363,6 +420,27 @@ def _is_decodable_audio(path: Path) -> bool:
     return proc.returncode == 0
 
 
+def _decoded_seconds(path: Path) -> Optional[float]:
+    """How much audio a file really holds, or None if it can't be decoded.
+
+    Decodes it rather than trusting the length in its header, which can be
+    wrong. Stops a minute past the limit, so an enormous file takes no longer
+    to refuse than one that's slightly too long.
+    """
+    cmd = [
+        "ffmpeg", "-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1",
+        "-format_whitelist", _AUDIO_DEMUXERS, "-i", str(path),
+        "-map", "0:a:0", "-t", str(MAX_AUDIO_SECONDS + 60), "-f", "null", os.devnull,
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"VoxHumana: could not measure upload {path}: {exc!r}", flush=True)
+        return None
+    times = re.findall(r"^out_time_us=(\d+)$", proc.stdout, re.MULTILINE)
+    return int(times[-1]) / 1e6 if times else None
+
+
 # Accepted upload formats that a later step can't read correctly, converted
 # to WAV on upload so every step gets the same file. MFA finds audio by
 # extension and silently skips .m4a files, then fails with "There were no
@@ -396,7 +474,7 @@ def _convert_to_wav(src: Path, dest: Path) -> bool:
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error", "-y",
         "-format_whitelist", _AUDIO_DEMUXERS, "-i", str(src),
-        "-map", "0:a:0", "-c:a", "pcm_s16le", str(dest),
+        "-map", "0:a:0", "-c:a", "pcm_s16le", "-fs", str(MAX_CONVERTED_BYTES), str(dest),
     ]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
@@ -406,6 +484,10 @@ def _convert_to_wav(src: Path, dest: Path) -> bool:
     if proc.returncode != 0:
         print(f"VoxHumana: ffmpeg could not convert upload {src} to WAV "
               f"(exit code {proc.returncode}):\n{proc.stderr.strip()}", flush=True)
+        return False
+    # ffmpeg stops at -fs without an error, which would cut the recording short.
+    if dest.stat().st_size >= MAX_CONVERTED_BYTES * 0.99:
+        print(f"VoxHumana: upload {src} is too large once converted to WAV", flush=True)
         return False
     return True
 
@@ -514,35 +596,58 @@ def _expire_old_jobs() -> None:
     import time
     cutoff = time.time() - JOB_RETENTION_HOURS * 3600
     for job_dir in JOBS_DIR.iterdir():
-        if not job_dir.is_dir():
-            continue
-        if job_dir.stat().st_mtime < cutoff:
+        if job_dir.name in _job_runs or job_dir.name in _submitting:
+            continue  # not finished yet, however long it has waited
+        try:
+            expired = job_dir.is_dir() and job_dir.stat().st_mtime < cutoff
+        except FileNotFoundError:
+            continue  # deleted by another thread in the meantime
+        if expired:
             shutil.rmtree(job_dir, ignore_errors=True)
             jobs.pop(job_dir.name, None)
             job_client_info.pop(job_dir.name, None)
 
 
 def _cleanup_orphaned_audio() -> None:
-    """Delete uploaded audio files left behind by jobs that never completed.
+    """Delete audio left behind by jobs that never completed.
 
-    If the server crashed while a job was running, the audio file may have
-    survived cleanup. A job directory is considered orphaned if it is not
-    present in the in-memory jobs dict (meaning the server restarted since
-    it was submitted) AND still contains a top-level audio file.
-
-    Checking the jobs dict rather than looking for output folders is correct
-    for Trolley mode: a Whisper-only job legitimately has no mfa_output/ or
-    newfave_output/, and a user-supplied-TextGrid job has no whisper_output/.
+    If the server stopped while a job was running, the upload and the working
+    folders with copies of it may have survived cleanup. A job directory is
+    orphaned if this server process doesn't know the job: it isn't in the jobs
+    dict (so the server has restarted since) and isn't being submitted now.
+    Any results in it are left for _expire_old_jobs.
     """
     for job_dir in JOBS_DIR.iterdir():
-        if not job_dir.is_dir():
+        # Checked in this order: a job is added to jobs before it leaves _submitting.
+        if job_dir.name in _submitting or job_dir.name in jobs or not job_dir.is_dir():
             continue
-        if job_dir.name in jobs:
-            continue  # job is known to this server process — leave it alone
-        for f in job_dir.iterdir():
-            if f.is_file() and f.suffix.lower() in _AUDIO_EXTENSIONS:
-                f.unlink(missing_ok=True)
-                break
+        try:
+            before = job_dir.stat()
+            for f in list(job_dir.iterdir()):
+                if f.is_file() and f.suffix.lower() in _AUDIO_EXTENSIONS:
+                    f.unlink(missing_ok=True)
+        except FileNotFoundError:
+            continue  # deleted by another thread in the meantime
+        for dirname in _INTERMEDIATE_DIRS:
+            shutil.rmtree(job_dir / dirname, ignore_errors=True)
+        # Deleting from a folder updates its date, which would restart the
+        # 72 hours its results are kept for.
+        try:
+            os.utime(job_dir, ns=(before.st_atime_ns, before.st_mtime_ns))
+        except FileNotFoundError:
+            pass
+
+
+async def _clean_up_hourly() -> None:
+    """Run both cleanups at startup and every hour after, so results are
+    deleted on time even when no jobs are coming in."""
+    while True:
+        for clean_up in (_cleanup_orphaned_audio, _expire_old_jobs):
+            try:
+                await asyncio.to_thread(clean_up)
+            except Exception:
+                traceback.print_exc()
+        await asyncio.sleep(3600)
 
 
 def _mfa_version_used(config: dict) -> str:
@@ -1723,6 +1828,16 @@ def _textgrid_parse_error(filename: str) -> str:
             "saved from Praat in text (not binary) format.")
 
 
+async def _read_textgrid(upload: UploadFile) -> bytes:
+    contents = await upload.read(MAX_TEXTGRID_BYTES + 1)
+    if len(contents) > MAX_TEXTGRID_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"TextGrid file too large. The maximum is {MAX_TEXTGRID_BYTES // 1024 ** 2} MB.",
+        )
+    return normalize_textgrid_encoding(contents)
+
+
 @app.post("/api/textgrid-tiers")
 async def get_textgrid_tiers(textgrid: UploadFile = File(...)):
     """
@@ -1740,13 +1855,13 @@ async def get_textgrid_tiers(textgrid: UploadFile = File(...)):
     Both guesses are returned regardless of which flow is active, since
     computing either is cheap.
     """
-    contents = normalize_textgrid_encoding(await textgrid.read())
+    contents = await _read_textgrid(textgrid)
     with tempfile.NamedTemporaryFile(suffix=".TextGrid", delete=False) as tmp:
         tmp.write(contents)
         tmp_path = Path(tmp.name)
 
     try:
-        tier_names = list_tier_names(tmp_path)
+        tier_names = await asyncio.to_thread(list_tier_names, tmp_path)
     except Exception:
         raise HTTPException(
             status_code=400, detail=_textgrid_parse_error(textgrid.filename or "this file"),
@@ -1900,7 +2015,46 @@ async def create_job(
     run_formants: bool = Form(True),
     submitter_id: Optional[str] = Form(None),
     class_code: Optional[str] = Form(None),
+    submission: dict = Depends(_track_submission),
 ):
+    # Who submitted this, for fair sharing between users. The browser sends a
+    # random ID kept in localStorage (so a whole batch, or a classroom behind
+    # one shared IP, is told apart correctly); fall back to the IP for direct
+    # API calls without one.
+    client_ip = _get_client_ip(request)
+    submitter = (
+        submitter_id if submitter_id and _SUBMITTER_ID_RE.match(submitter_id)
+        else f"ip:{client_ip}"
+    )
+
+    # Submitter IDs come from the browser, so someone determined could send a new
+    # one each time; the total and the disk check hold regardless.
+    unfinished = [run.submitter for run in list(_job_runs.values())]
+    if unfinished.count(submitter) >= MAX_JOBS_PER_SUBMITTER:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You already have {MAX_JOBS_PER_SUBMITTER} files waiting or being processed. "
+                   "Wait for some to finish before adding more.",
+        )
+    if len(unfinished) >= MAX_JOBS_TOTAL:
+        raise HTTPException(
+            status_code=503, detail="The queue is full right now. Please try again in a few hours.",
+        )
+    if shutil.disk_usage(JOBS_DIR).free < MIN_FREE_DISK_BYTES:
+        print("VoxHumana: refusing new jobs, disk almost full", flush=True)
+        raise HTTPException(
+            status_code=503,
+            detail="The server is short on disk space right now. Please try again later, and email "
+                   "voxhumana.ling@gmail.com if this keeps happening.",
+        )
+
+    # Whisper would open anything else as a path to a model file.
+    if whisper_model not in WHISPER_TIME:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported Whisper model '{whisper_model}'. Supported: {', '.join(WHISPER_TIME)}.",
+        )
+
     # Class code: checked up front so a typo or an out-of-window code fails
     # before the upload is saved. Only the label is kept on the job (it's
     # shown back to the user); the code itself never leaves this function.
@@ -2067,11 +2221,8 @@ async def create_job(
                    f"accepts {', '.join(sorted(_AUDIO_EXTENSIONS))} files.",
         )
 
-    job_id = _generate_job_id()
-    while job_id in jobs:
-        job_id = _generate_job_id()
-    job_dir = JOBS_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
+    job_id, job_dir = _new_job_dir()
+    submission["job_id"] = job_id
 
     safe_stem = _sanitize_stem(original_name)
     # Same format as .aiff, but MFA only recognizes the longer extension
@@ -2100,6 +2251,17 @@ async def create_job(
             status_code=400,
             detail=f"VoxHumana couldn't read {original_name} as audio. It may be damaged, "
                    "or not actually an audio file. Try re-exporting it as a WAV file.",
+        )
+
+    audio_seconds = await asyncio.to_thread(_decoded_seconds, audio_path)
+    if audio_seconds is None or audio_seconds > MAX_AUDIO_SECONDS + 5:  # some formats pad the end
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=400,
+            detail=f"VoxHumana couldn't tell how long {original_name} is. Try re-exporting it as a WAV file."
+                   if audio_seconds is None else
+                   f"{original_name} is longer than {MAX_AUDIO_SECONDS // 3600} hours, the most VoxHumana "
+                   "can process at once. See the FAQ for how to split it into shorter files.",
         )
 
     # Formats some step can't read become WAV here, before anything else
@@ -2163,7 +2325,7 @@ async def create_job(
             tg_dir = job_dir / "mfa_output"
         tg_dir.mkdir(parents=True, exist_ok=True)
         tg_path = tg_dir / f"{safe_stem}.TextGrid"
-        tg_contents = normalize_textgrid_encoding(await textgrid.read())
+        tg_contents = await _read_textgrid(textgrid)
         tg_path.write_bytes(tg_contents)
         uploaded_files.append(tg_original)
 
@@ -2344,16 +2506,6 @@ async def create_job(
     }
 
     download_token = uuid.uuid4().hex
-
-    # Who submitted this, for fair sharing between users. The browser sends a
-    # random ID kept in localStorage (so a whole batch, or a classroom behind
-    # one shared IP, is told apart correctly); fall back to the IP for direct
-    # API calls without one.
-    client_ip = _get_client_ip(request)
-    submitter = (
-        submitter_id if submitter_id and _SUBMITTER_ID_RE.match(submitter_id)
-        else f"ip:{client_ip}"
-    )
 
     # Audio length drives the cost estimate the scheduler orders jobs by.
     try:
@@ -2764,7 +2916,11 @@ async def download_results(job_id: str, token: str = ""):
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{stem}_vxh_results.zip"'},
+        # Headers can't hold every character a filename can: a plain version for
+        # old browsers, and the real name in the encoding meant for it.
+        headers={"Content-Disposition":
+                 f'attachment; filename="{re.sub(r"[^A-Za-z0-9 ._-]", "_", stem)}_vxh_results.zip"; '
+                 f"filename*=UTF-8''{quote(stem, safe='')}_vxh_results.zip"},
     )
 
 

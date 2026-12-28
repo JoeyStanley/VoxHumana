@@ -6,6 +6,13 @@ All notable changes to VoxHumana will be documented here.
 ### Security
 - The FAVE-extract speaker name is now always treated as plain text. Before, a name starting with "+" was read as the path of a file on the server, whose contents could end up in the results.
 - Looking up a job by its ID alone now only says whether it's queued, running, done, or failed. The names of the uploaded files, the class label, error messages, and progress details are only sent to the browser that submitted the job. Job IDs are short enough to guess, so before this, someone who guessed one could see those details (but not the results, which have needed the job's secret download token, no longer included in status responses, since 0.18.3).
+- A new job can no longer be given the ID of an earlier job whose results are still on the server. After a restart this was possible, though unlikely, and the new job's download would have included the earlier job's files.
+- Results are now deleted on schedule, about 72 hours after a job finishes. Before, old results were only deleted when another job finished, so they could stay longer when the site was quiet. Copies of the audio left behind if the server stops mid-job are now deleted when it starts again.
+- The server now enforces limits that only the page did: 8 hours of audio per file, 250 unfinished files per person, and the four Whisper models on the form. There are also new limits of 50 MB per TextGrid and 1,000 unfinished files in total, and no new jobs are accepted when the disk is nearly full.
+- Updated several packages with known vulnerabilities, including the ones that handle uploads.
+### Fixed
+- A file could be deleted while it was still being submitted if someone else's job finished at that moment.
+- Results couldn't be downloaded if the uploaded file's name had characters outside the Latin alphabet, such as Chinese or Arabic.
 ### Removed
 - The note at the top of the page saying that VoxHumana is still in beta-testing mode.
 
