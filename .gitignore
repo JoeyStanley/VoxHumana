@@ -7,8 +7,7 @@ reference/
 *.json
 Github cheatsheet.yaml
 # Research files
-_LSA2026
-NWAV54
+presentations
 _manuscripts
 # R files (for analyzing output)
 .Rproj.user
