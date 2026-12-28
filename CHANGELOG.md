@@ -4,7 +4,10 @@ All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
 ### Security
+- The FAVE-extract speaker name is now always treated as plain text. Before, a name starting with "+" was read as the path of a file on the server, whose contents could end up in the results.
 - Looking up a job by its ID alone now only says whether it's queued, running, done, or failed. The names of the uploaded files, the class label, error messages, and progress details are only sent to the browser that submitted the job. Job IDs are short enough to guess, so before this, someone who guessed one could see those details (but not the results, which have needed the job's secret download token, no longer included in status responses, since 0.18.3).
+### Removed
+- The note at the top of the page saying that VoxHumana is still in beta-testing mode.
 
 ## [0.21.0] - 2026-12-24
 ### Fixed
