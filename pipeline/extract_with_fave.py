@@ -67,10 +67,14 @@ def _write_speaker_file(path: Path, config: dict) -> None:
             "formant-prediction method to select sex-specific measurement priors."
         )
     lines = ["--sex", _SEX_ALIASES[sex]]
-    for flag, key in (("--name", "name"),):
-        value = config.get(key)
-        if value:
-            lines += [flag, str(value)]
+    # FAVE-extract reads this file one argument per line, and treats any line
+    # starting with "+" as the path of another file to read arguments from. A
+    # name on its own line could therefore copy a file off the server (the admin
+    # token, say) into the user's results. Keep it on the same line as its flag,
+    # with line breaks collapsed so it can't start a new one.
+    name = " ".join(str(config.get("name") or "").split())
+    if name:
+        lines.append(f"--name={name}")
     path.write_text("\n".join(lines) + "\n")
 
 
