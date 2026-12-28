@@ -1857,13 +1857,13 @@
   // every few seconds. Instead, one shared timer collects every job that
   // still needs checking and asks for all of their statuses in a single
   // request per tick, regardless of how many jobs are in flight.
-  function pollableJobIds() {
-    const ids = [];
-    if (currentJobId && !primarySettled) ids.push(currentJobId);
+  function pollableJobs() {
+    const jobs = [];
+    if (currentJobId && !primarySettled) jobs.push({ id: currentJobId, token: currentDownloadToken });
     batchRows.forEach(r => {
-      if (r.jobId && (r.jobStatus === 'queued' || r.jobStatus === 'running')) ids.push(r.jobId);
+      if (r.jobId && (r.jobStatus === 'queued' || r.jobStatus === 'running')) jobs.push({ id: r.jobId, token: r.downloadToken });
     });
-    return ids;
+    return jobs;
   }
 
   function ensureGlobalPolling() {
@@ -1873,7 +1873,7 @@
   }
 
   function stopGlobalPollingIfIdle() {
-    if (globalPollTimer && !pollableJobIds().length) {
+    if (globalPollTimer && !pollableJobs().length) {
       clearInterval(globalPollTimer);
       globalPollTimer = null;
     }
@@ -1892,10 +1892,14 @@
   }
 
   async function pollActiveJobs() {
-    const ids = pollableJobIds();
-    if (!ids.length) { stopGlobalPollingIfIdle(); return; }
+    const polled = pollableJobs();
+    if (!polled.length) { stopGlobalPollingIfIdle(); return; }
     try {
-      const res = await fetch(`${ROOT_PATH}/api/jobs?ids=${encodeURIComponent(ids.join(','))}`);
+      // Without its token, the server only says whether a job is queued,
+      // running, done, or failed. Tokens are in the same order as the IDs.
+      const res = await fetch(`${ROOT_PATH}/api/jobs?ids=${encodeURIComponent(polled.map(j => j.id).join(','))}`, {
+        headers: { 'X-Job-Tokens': polled.map(j => j.token || '').join(',') },
+      });
       const results = await res.json();
       if (currentJobId && !primarySettled) {
         const job = results[currentJobId];
@@ -2318,7 +2322,9 @@
     const recovered = [];
     for (const rec of records) {
       try {
-        const res = await fetch(`${ROOT_PATH}/api/jobs/${rec.job_id}`);
+        const res = await fetch(`${ROOT_PATH}/api/jobs/${rec.job_id}`, {
+          headers: { 'X-Job-Token': rec.download_token || '' },
+        });
         if (res.status === 404) { vxhRemoveJob(rec.job_id); continue; }
         const job = await res.json();
         recovered.push({ rec, job });

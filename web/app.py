@@ -20,6 +20,7 @@ import traceback
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
@@ -140,8 +141,8 @@ LOGS_DIR.mkdir(parents=True, exist_ok=True)
 jobs: dict[str, dict] = {}
 
 # Client IP/User-Agent per job, for abuse/bot detection in server logs only.
-# Kept separate from `jobs` so it never round-trips through the public
-# /api/jobs status endpoint, which returns `jobs[job_id]` verbatim.
+# Kept separate from `jobs` so it never round-trips through the /api/jobs
+# status endpoint, which returns most of `jobs[job_id]` to the submitter.
 job_client_info: dict[str, dict] = {}
 
 # ─── Job queues ───────────────────────────────────────────────────────────────
@@ -2432,8 +2433,13 @@ def _estimated_seconds_left(job_id: str, stage: str) -> Optional[float]:
     return seconds
 
 
-def _job_status_payload(job_id: str) -> Optional[dict]:
+def _job_status_payload(job_id: str, token: str) -> Optional[dict]:
     """Return a job's status dict (with queue position filled in), or None if unknown.
+
+    Job IDs are short enough to guess, so without the job's download token
+    this is only {"status": ...}. Everything else (filenames, class label,
+    error messages) is for the submitter, whose browser has the token from
+    the submit response.
 
     Position comes from the predicted order of whichever queue the job is
     waiting in, which can shift as other jobs arrive (a newcomer with a short
@@ -2442,10 +2448,10 @@ def _job_status_payload(job_id: str) -> Optional[dict]:
     """
     if job_id not in jobs:
         return None
+    if not _job_token_matches(job_id, token):
+        return {"status": jobs[job_id]["status"]}
     job = dict(jobs[job_id])
-    # Anyone can look up any job ID, and the token is what authorizes
-    # downloading or cancelling. The submitter's browser already has it from
-    # the submit response.
+    # Never sent back, even to someone who already has it.
     job.pop("download_token", None)
     stage = job.get("queue")
     if job["status"] not in ("queued", "running") or stage is None:
@@ -2484,15 +2490,16 @@ def _job_status_payload(job_id: str) -> Optional[dict]:
 
 
 @app.get("/api/jobs/{job_id}")
-async def get_job(job_id: str):
-    job = _job_status_payload(job_id)
+async def get_job(job_id: str, x_job_token: str = Header("")):
+    """One job's status. The token goes in a header to stay out of access logs."""
+    job = _job_status_payload(job_id, x_job_token)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return JSONResponse(job)
 
 
 @app.get("/api/jobs")
-async def get_jobs_status(ids: str):
+async def get_jobs_status(ids: str, x_job_tokens: str = Header("")):
     """Batch status check for several jobs in one request.
 
     The batch-upload UI can have many jobs in flight at once (the primary
@@ -2500,11 +2507,16 @@ async def get_jobs_status(ids: str):
     its own timer meant a separate request per job every few seconds. The
     client instead collects every job it still needs to check and calls this
     once per tick, regardless of how many jobs that covers.
+
+    X-Job-Tokens lists the jobs' download tokens in the same order as ids.
     """
-    job_ids = [j for j in ids.split(",") if j]
+    job_ids = ids.split(",")
+    tokens = [t.strip() for t in x_job_tokens.split(",")]
     result = {}
-    for job_id in job_ids:
-        payload = _job_status_payload(job_id)
+    for job_id, token in zip_longest(job_ids, tokens[:len(job_ids)], fillvalue=""):
+        if not job_id:
+            continue
+        payload = _job_status_payload(job_id, token)
         result[job_id] = payload if payload is not None else {"status": "not_found"}
     return JSONResponse(result)
 
@@ -2576,13 +2588,14 @@ async def get_queue(
 
 
 def _job_token_matches(job_id: str, token: str) -> bool:
-    """Check a job's download token, which also authorizes cancelling it.
+    """Check a job's download token, which also authorizes cancelling it and
+    seeing its full status.
 
     Compared as bytes: compare_digest raises on non-ASCII str arguments,
     which would turn a junk token into a 500 instead of a 403.
     """
     expected = jobs[job_id].get("download_token", "")
-    return secrets.compare_digest(token.encode(), expected.encode())
+    return bool(expected) and secrets.compare_digest(token.encode(), expected.encode())
 
 
 @app.post("/api/jobs/{job_id}/cancel")

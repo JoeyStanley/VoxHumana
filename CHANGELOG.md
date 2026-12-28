@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+### Security
+- Looking up a job by its ID alone now only says whether it's queued, running, done, or failed. The names of the uploaded files, the class label, error messages, and progress details are only sent to the browser that submitted the job. Job IDs are short enough to guess, so before this, someone who guessed one could see those details (but not the results, which have needed the job's secret download token, no longer included in status responses, since 0.18.3).
 
 ## [0.21.0] - 2026-12-24
 ### Fixed
