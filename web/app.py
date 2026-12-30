@@ -355,7 +355,7 @@ def _submitter_hash(submitter: str) -> str:
 def _get_client_ip(request: Request) -> str:
     """Return the real client IP, accounting for the nginx reverse proxy.
 
-    Behind nginx (see TODO_for_server.md §8), request.client.host is always
+    Behind nginx (see SERVER_SETUP.md), request.client.host is always
     127.0.0.1 — the actual client address is forwarded in X-Forwarded-For
     (may list multiple hops; the client is the first one) or X-Real-IP.
     """

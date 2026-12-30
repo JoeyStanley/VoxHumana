@@ -12,7 +12,7 @@
 #
 # Nothing here modifies the running app, its config, or any existing
 # environment. Run it, then follow the normal update flow in
-# TODO_for_server.md #12 (git pull / uv sync / restart the service) if you
+# SERVER_SETUP.md (git pull / uv sync / restart the service) if you
 # haven't already.
 #
 # Usage: bash scripts/setup_fave_extract.sh
@@ -43,7 +43,7 @@ else
   echo "[1/3] Creating .venv-fave (Python 3.10) and installing FAVE-extract..."
   if ! command -v uv >/dev/null 2>&1; then
     echo "ERROR: 'uv' not found. This should already be installed for the main app"
-    echo "(see TODO_for_server.md section 2). Install it first, then re-run this script."
+    echo "(see SERVER_SETUP.md). Install it first, then re-run this script."
     exit 1
   fi
   uv venv --python 3.10 .venv-fave
@@ -107,4 +107,4 @@ else
 fi
 echo
 echo "Done. FAVE-extract is ready to use. If you haven't already, follow the normal"
-echo "update flow (TODO_for_server.md #12): git pull / uv sync / restart the service."
+echo "update flow (SERVER_SETUP.md): git pull / uv sync / restart the service."

@@ -96,7 +96,9 @@ uv run python main.py path/to/audio.wav path/to/output/dir --language en
 
 `--language` can be `en`, `es`, `fr`, `de`, or `pt` (English is the default). The command line uses the default settings for every step; for any other options, use the web interface. It also doesn't convert `.m4a` or `.ogg` files, so convert those to WAV first.
 
-To set VoxHumana up on a server for your lab, see [TODO_for_server.md](TODO_for_server.md).
+## Running on a server
+
+You can also host your own copy of VoxHumana for a lab, class, or department. [SERVER_SETUP.md](SERVER_SETUP.md) goes through the whole process, from a fresh Linux server to a public web address.
 
 ## The name
 

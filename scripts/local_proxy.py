@@ -6,7 +6,7 @@ unprefixed (see web/app.py's VXH_ROOT_PATH handling). Running uvicorn alone
 on your machine can't reproduce a URL like http://localhost:8080/VoxHumana/,
 since there's nothing stripping that prefix. This script is that missing
 piece for local testing: it does nothing but add/strip the prefix, exactly
-like the nginx example in TODO_for_server.md §8a.
+like the sub-path nginx example in SERVER_SETUP.md.
 
 Usage:
     # Terminal 1 -- the app itself, told it's deployed under /VoxHumana
@@ -17,6 +17,11 @@ Usage:
 
 Then browse to http://localhost:8080/VoxHumana/ -- that's the real,
 fully-wired sub-path URL, not just uvicorn's bare root.
+
+Click through every tab and "?" button with the browser's Network panel open.
+Any request without the /VoxHumana prefix means that a path in
+web/static/index.html was hardcoded instead of using ${ROOT_PATH} or
+__ROOT_PATH__, which breaks it on the live site.
 
 Override the prefix/ports with env vars if needed:
     VXH_ROOT_PATH=/VoxHumana PROXY_PORT=8080 BACKEND_PORT=8001 uv run python scripts/local_proxy.py

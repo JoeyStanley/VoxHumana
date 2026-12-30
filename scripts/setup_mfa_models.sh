@@ -32,8 +32,8 @@ if ! command -v conda >/dev/null 2>&1; then
   echo "If conda is already installed, your interactive shell probably just hasn't"
   echo "sourced its init script yet (this is separate from whether the app itself"
   echo "can find it -- the systemd service has its own PATH). Try:"
-  echo "  source \$HOME/miniconda3/etc/profile.d/conda.sh"
-  echo "(see TODO_for_server.md section 3), then re-run this script."
+  echo "  source \$HOME/miniforge3/etc/profile.d/conda.sh"
+  echo "(or miniconda3, if that's what you have; see SERVER_SETUP.md), then re-run this script."
   exit 1
 fi
 
@@ -41,7 +41,7 @@ if ! MFA_VERSION_OUTPUT=$(conda run -n "$CONDA_ENV" mfa version 2>&1); then
   echo "ERROR: 'conda run -n $CONDA_ENV mfa version' failed:"
   echo "$MFA_VERSION_OUTPUT" | sed 's/^/    /'
   echo
-  echo "If the env doesn't exist yet, see TODO_for_server.md section 3 to create it:"
+  echo "If the env doesn't exist yet, see SERVER_SETUP.md to create it:"
   echo "  conda create -n $CONDA_ENV -c conda-forge montreal-forced-aligner=3.4.5 -y"
   exit 1
 fi

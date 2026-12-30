@@ -13,7 +13,7 @@ from pipeline.errors import UserFacingError
 # project's Python >=3.13 requirement. Unlike MFA it has no compiled/
 # non-Python dependency, so a plain venv is enough -- no conda needed.
 #
-# Setup (see TODO_for_server.md):
+# Setup (see SERVER_SETUP.md):
 #   uv venv --python 3.10 .venv-fave
 #   uv pip install --python .venv-fave/bin/python \
 #       "git+https://github.com/JoFrhwld/FAVE@v2.0.3" "setuptools<81"
