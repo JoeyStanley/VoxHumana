@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+
+## [0.22.0] - 2026-12-30
 ### Added
 - A new FAQ answer, "How do I check my results?" (`#faq/check-results`), goes through where errors are most likely, how to spot them, and how to fix them.
 ### Security
