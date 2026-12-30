@@ -435,20 +435,10 @@ Tested end-to-end against real audio (`data/sample_audio/1min/PhonicID002-Gavin_
 
 Instead of imposing a tier order, let the user pick. This would be an "advanced option" for MFA.
 
-  ## UXUI
+## UXUI
 
-  Check with the UX/UI folks in ODH to see if they can offer advice on this.
+Check with the UX/UI folks in ODH to see if they can offer advice on this.
 
-  ## Copyright
+## Copyright
 
-  Look into what it takes to copyright this stuff. Intellectual property. 
-
-
-## Misc emails
-
-From Justin Fuller (not sure I can help)
-From Joe Pater
-
-## Security concerns
-
-From Mark Wilson (October 20)
+Look into what it takes to copyright this stuff. Intellectual property. 
