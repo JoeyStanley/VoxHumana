@@ -242,6 +242,11 @@ def extract_with_fave(audio_path, mfa_output_dir, job_dir, config=None):
     cmd = [
         str(venv_python), "-m", "fave.extractFormants",
         "--mfa",
+        # FAVE-extract's default is "Praat", and it stops unless a file with
+        # exactly that name is on PATH. Linux file names are case-sensitive and
+        # the program is "praat" there (as is the shim above), so on the server
+        # it always stopped here. Macs ignore case, which hid this.
+        "--speechSoftware", "praat",
         "--speaker", str(speaker_file),
         "--outputFormat", "txt",
         "--formantPredictionMethod", config.get("formant_prediction_method", "mahalanobis"),
