@@ -38,6 +38,20 @@ version = "{current_version}"'''
 replace = '''name = "voxhumana"
 version = "{new_version}"'''
 
+# CITATION.cff: the version and release date that GitHub and Zenodo show.
+# Match only digits: ".*" here runs on to the end of the file.
+[[tool.bumpversion.files]]
+filename = "CITATION.cff"
+regex = true
+search = '^version: [0-9.]+$'
+replace = "version: {new_version}"
+
+[[tool.bumpversion.files]]
+filename = "CITATION.cff"
+regex = true
+search = '^date-released: [0-9-]+$'
+replace = "date-released: {now:%Y-%m-%d}"
+
 [[tool.bumpversion.files]]
 filename = "CHANGELOG.md"
 search = "## [Unreleased]"
