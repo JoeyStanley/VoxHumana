@@ -4,7 +4,9 @@ If you use VoxHumana in published research, please cite both the tool itself and
 
 ### VoxHumana
 
-> Joey Stanley (2027). *Introducing VoxHumana: An automated phonetic processing tool and 'spiritual successor' to DARLA.* Linguistic Society of America Annual Meeting. January 6–9. San Francisco, CA.
+> Joey Stanley (2026). *VoxHumana* [Computer software]. <https://stanley.byu.edu/VoxHumana/>
+
+Please also give the version you used when you mention VoxHumana in your text, like in the examples below. You can find it in the `processing_log.txt` file that comes with your results.
 
 ### Whisper
 
@@ -46,8 +48,8 @@ If you chose FAVE-extract instead of new-fave for vowel formant extraction, cite
 
 Here is an example of how to incorporate all these citations in a natural way:
 
-> Audio for this study was automatically processed using VoxHumana (Stanley 2027). First, audio was transcribed using Whisper (Radford et al. 2022) and converted into Praat TextGrids using TextGridTools (Buschmeier & Włodarczak 2013). These transcriptions were then force-aligned using the Montreal Forced Aligner (McAuliffe et al. 2017). Vowel formant measurements were then extracted using new-fave (Fruehwald 2025), which uses Fast Track (Barreda 2021). 
+> Audio for this study was automatically processed using VoxHumana v1.0.0 (Stanley 2026). First, audio was transcribed using Whisper (Radford et al. 2022) and converted into Praat TextGrids using TextGridTools (Buschmeier & Włodarczak 2013). These transcriptions were then force-aligned using the Montreal Forced Aligner (McAuliffe et al. 2017). Vowel formant measurements were then extracted using new-fave (Fruehwald 2025), which uses Fast Track (Barreda 2021). 
 
 If you adjusted some of the settings, it's good to be clear about what you did. Here's an example of how some of those adjustments could be worded:
 
-> Audio for this study was transcribed using Turbo model of Whisper (Radford et al. 2022) and converted into Praat TextGrids using TextGridTools (Buschmeier & Włodarczak 2013). Transcriptions were then manually checked for accuracy. They were then forced aligned using the Montreal Forced Aligner (McAuliffe et al. 2017) using a custom dictionary which we created [insert details here]. From there, the audio and phoneme-level transcriptions were then processed with new-fave (Fruehwald 2025) using default settings except we extracted vowel formant measurements at midpoints instead of 1/3 of the way through the vowel, we raised the lowest formant ceiling from 3000Hz to 3500Hz, and we changed the number of ceilings to try from 40 to 50. Other than the checking the transcriptions, all this processing was done using VoxHumana (Stanley 2027).
+> Audio for this study was transcribed using Turbo model of Whisper (Radford et al. 2022) and converted into Praat TextGrids using TextGridTools (Buschmeier & Włodarczak 2013). Transcriptions were then manually checked for accuracy. They were then forced aligned using the Montreal Forced Aligner (McAuliffe et al. 2017) using a custom dictionary which we created [insert details here]. From there, the audio and phoneme-level transcriptions were then processed with new-fave (Fruehwald 2025) using default settings except we extracted vowel formant measurements at midpoints instead of 1/3 of the way through the vowel, we raised the lowest formant ceiling from 3000Hz to 3500Hz, and we changed the number of ceilings to try from 40 to 50. Other than the checking the transcriptions, all this processing was done using VoxHumana v1.0.0 (Stanley 2026).

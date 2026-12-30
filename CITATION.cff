@@ -81,25 +81,23 @@ contact:
 #     description: LSA 2027 poster
 
 # ── What people should cite ──────────────────────────────────────────────────
-# With this turned on, GitHub's "Cite this repository" button gives the LSA
-# presentation, like the Cite page on the website, instead of the software.
+# GitHub's "Cite this repository" button uses this, and it should match the Cite
+# page on the website. The year stays 2026 for every version, so that citations
+# don't get split up. (The version and date near the top do change with each
+# release. Those are what Zenodo's record is about.) When there's a published
+# paper about VoxHumana, put it here instead.
 
 preferred-citation:
-  type: conference-paper
-  title: "Introducing VoxHumana: An automated phonetic processing tool and 'spiritual successor' to DARLA"
+  type: software
+  title: "VoxHumana"
   authors:
     - given-names: Joey
       family-names: Stanley
       affiliation: Brigham Young University
-  year: 2027
-  month: 1
-  conference:
-    name: Linguistic Society of America Annual Meeting
-    city: San Francisco
-    region: California
-    country: US
-    date-start: 2027-01-06
-    date-end: 2027-01-09
+      orcid: "https://orcid.org/0000-0002-9185-0048"
+  year: 2026
+  url: "https://stanley.byu.edu/VoxHumana/"
+  # doi: 10.5281/zenodo.0000000
 
 # ── Software that VoxHumana runs ─────────────────────────────────────────────
 

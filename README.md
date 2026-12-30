@@ -100,6 +100,14 @@ uv run python main.py path/to/audio.wav path/to/output/dir --language en
 
 You can also host your own copy of VoxHumana for a lab, class, or department. [SERVER_SETUP.md](SERVER_SETUP.md) goes through the whole process, from a fresh Linux server to a public web address.
 
+## Citing VoxHumana
+
+If you use VoxHumana in your research, please cite it, and give the version you used in your text:
+
+> Joey Stanley (2026). *VoxHumana* [Computer software]. <https://stanley.byu.edu/VoxHumana/>
+
+Please also cite the software that it runs. The [Cite page](https://stanley.byu.edu/VoxHumana/#cite) has those citations, along with examples of how to write it all up.
+
 ## The name
 
 *Vox Humana* is Latin for "human voice" (Modern Ecclesiastical [pronunciation](https://en.wiktionary.org/wiki/vox_humana): [ˈvɔks uˈmaː.na]).
