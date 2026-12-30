@@ -220,7 +220,7 @@ Sociolinguistic recordings contain identifiable personal conversations. I take t
 
 All output files produced by VoxHumana (transcript, TextGrids, formant spreadsheets, etc.) remain available for download for a limited time. This means you have 72 hours to download the files. And should you lose access to the downloads page, you can email me at [voxhumana.ling@gmail.com](mailto:voxhumana.ling@gmail.com) with your job ID and I can access them for you. After around 72 hours, those files are deleted as well.
 
-I do retain logs for each job indefinitely. However, the information that I retain is mostly about the job (submission time, settings, etc.). Part of that includes the transcription hints, if you use them, which may contain people's names. I do, however, record IP addresses so that I can get a feel for where in the world VoxHumana is being used and to spot potential bots. 
+I do retain logs for each job indefinitely. However, the information that I retain is mostly about the job (submission time, settings, etc.). Part of that includes your recording's file name and the transcription hints, if you use them, either of which may contain people's names. I do, however, record IP addresses so that I can get a feel for where in the world VoxHumana is being used and to spot potential bots. 
 
 ### Can I run VoxHumana locally? {#run-locally}
 
