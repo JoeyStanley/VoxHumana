@@ -3,6 +3,21 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+This is the first stable release of VoxHumana, for the 2027 annual meeting of the Linguistic Society of America. How audio is transcribed, aligned, and measured hasn't changed since 0.22.0, so results are the same.
+### Added
+- `CITATION.cff`, which gives GitHub and Zenodo the details for citing VoxHumana.
+- How to cite FAVE-extract, on the Cite page.
+- `SERVER_SETUP.md`, a guide for anyone who wants to host their own copy of VoxHumana. It replaces `TODO_for_server.md`, which was written for one particular server. It also fixes steps that wouldn't have worked elsewhere, such as leaving out that VoxHumana always needs Praat.
+### Changed
+- The line under the logo, "Automated Phonetic Processing," is gone. It was never part of the name.
+- The browser tab and the footer no longer mention BYU Linguistics, since VoxHumana is independent of the department.
+- The user guide and the progress page now say that you can close the tab once your files have finished uploading. They used to say to keep it open, while the FAQ said that closing it was fine.
+- The FAQ on data storage now says that the log kept for each job includes the recording's file name. The log has always included it, but the FAQ didn't say so.
+### Fixed
+- On phones, the menu at the top of the page was cut off, which hid the link to the FAQs. The links now go below the logo when there isn't room beside it.
+- The user guide's two links to the FAQs went back to the upload form instead.
+- The example citations on the Cite page misspelled Radford et al. (2022) as "Redford."
+- The user guide gave the wrong label for a vowel combined with a following liquid: IY1 + L becomes IYL1, not IHL1.
 
 ## [0.22.0] - 2026-12-30
 ### Added
@@ -45,7 +60,7 @@ All notable changes to VoxHumana will be documented here.
   - **How new-fave chooses among FastTrack's candidates:** steer front vowels toward higher ceilings and back vowels toward lower ones (now on by default; see Changed), set the highest F1 and F2 to accept, skip the comparison with the speaker's other vowels, or upload new-fave output from other recordings as reference values.
   - **FastTrack analysis:** lowest ceiling, number of ceilings, smoothing order, time step, and window length.
   - **Output files:** choose which ones to get.
-- **You can choose which version of MFA aligns your recording**, under the alignment step's Advanced options. The menu lists every version installed on the server and says what's known to be wrong with each. The command-line version (`main.py`) has a matching `--mfa-version` option. The processing log now gives the version with the other settings, and its offline instructions start with installing that same version. (Server: this needs a new conda environment. See "Adding another version of MFA" in `TODO_for_server.md`. Until it exists, the site keeps using 3.3.9.)
+- **You can choose which version of MFA aligns your recording**, under the alignment step's Advanced options. The menu lists every version installed on the server and says what's known to be wrong with each. The command-line version (`main.py`) has a matching `--mfa-version` option. The processing log now gives the version with the other settings, and its offline instructions start with installing that same version. (Server: this needs a new conda environment. See "Offering more than one version of MFA" in `SERVER_SETUP.md`. Until it exists, the site keeps using 3.3.9.)
 - Uploaded rules files are checked when you submit, and a problem is explained by rule number. They're included in the download, and reference files are deleted with the audio. The processing log records every setting, and the formants help page explains each one.
 ### Changed
 - **Recordings are now aligned with MFA 3.4.5 instead of 3.3.9.** A bug in 3.3.9 skipped MFA's second alignment pass, the one that adapts to the speaker's voice. So the same recording can come out slightly different than before: on two test recordings, 31 of 725 vowels had an edge move by more than 20 ms. Of the 517 vowels measured both ways, 377 changed by less than 10 Hz in both F1 and F2, and 23 changed by more than 100 Hz in F2. To match results from version 0.19.0 or earlier, choose MFA 3.3.9 in the new menu.
