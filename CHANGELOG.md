@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-30
 This is the first stable release of VoxHumana, for the 2027 annual meeting of the Linguistic Society of America. How audio is transcribed, aligned, and measured hasn't changed since 0.22.0, so results are the same.
 ### Added
 - `CITATION.cff`, which gives GitHub and Zenodo the details for citing VoxHumana.

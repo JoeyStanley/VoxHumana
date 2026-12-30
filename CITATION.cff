@@ -23,7 +23,7 @@ title: "VoxHumana"
 
 # The version bump updates these two lines and stops if it can't find them, so
 # keep them as they are.
-version: 0.22.0
+version: 1.0.0
 date-released: 2026-12-30
 
 license: MIT
