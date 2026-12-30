@@ -3,6 +3,8 @@
 All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
+### Added
+- A new FAQ answer, "How do I check my results?" (`#faq/check-results`), goes through where errors are most likely, how to spot them, and how to fix them.
 ### Security
 - The FAVE-extract speaker name is now always treated as plain text. Before, a name starting with "+" was read as the path of a file on the server, whose contents could end up in the results.
 - Looking up a job by its ID alone now only says whether it's queued, running, done, or failed. The names of the uploaded files, the class label, error messages, and progress details are only sent to the browser that submitted the job. Job IDs are short enough to guess, so before this, someone who guessed one could see those details (but not the results, which have needed the job's secret download token, no longer included in status responses, since 0.18.3).
@@ -11,6 +13,7 @@ All notable changes to VoxHumana will be documented here.
 - The server now enforces limits that only the page did: 8 hours of audio per file, 250 unfinished files per person, and the four Whisper models on the form. There are also new limits of 50 MB per TextGrid and 1,000 unfinished files in total, and no new jobs are accepted when the disk is nearly full.
 - Updated several packages with known vulnerabilities, including the ones that handle uploads.
 ### Fixed
+- FAVE-extract never worked on the server. It wasn't installed there, and once it was, it stopped with "'praat' is not in your path" because it looks for a program named "Praat" with a capital P, while on Linux the name is "praat". Macs ignore the difference, so it always worked in local testing.
 - A file could be deleted while it was still being submitted if someone else's job finished at that moment.
 - Results couldn't be downloaded if the uploaded file's name had characters outside the Latin alphabet, such as Chinese or Arabic.
 ### Removed

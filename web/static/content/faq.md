@@ -132,11 +132,33 @@ In very rare circumstances, you might lose the job completely if the server rest
 
 ## Understanding your results
 
+### How do I check my results? {#check-results}
+
+Automatic processing is fast, but it isn't perfect. Each step builds on the one before it, so a mistake early on can carry through to your vowel measurements. Before you trust the spreadsheet, I recommend going through this list. If you only have a few minutes, do number 4.
+
+1. **Read the transcript.** Whisper can mishear words, and it tends to leave out fillers and repetitions. The easiest file to read is `*_lines.txt` in the `whisper_output` folder. A few small errors are usually fine, but longer stretches that are wrong or missing should be fixed.
+
+2. **Look for numbers.** Whisper often writes numbers as digits, like "18." MFA doesn't know how to pronounce those, so it can't align them and none of their vowels are measured. Spell them out ("eighteen") if you need them.
+
+3. **Look at the words MFA didn't know.** These are mostly names, slang, and local terms, and they're listed in `oovs_found.txt`. For English, French, and German, MFA guesses how to pronounce them, but the guesses aren't always right. In one of my recordings, it guessed that *salsa* has the vowel in *caught*. For Spanish and Portuguese, these words aren't aligned at all. In either case, you can add the right pronunciations under the alignment step's **Advanced options**.
+
+4. **Check the alignment.** Open the [TextGrid](#faq/textgrid) from the `mfa_output` folder in Praat along with your audio, and look at several places throughout the recording. To find likely problems faster, start with the first few rows of `alignment_analysis.csv`. The utterances with the most unusual sound durations are at the top.
+
+5. **Make sure you only measured one person.** VoxHumana doesn't tell speakers apart, so an interviewer's vowels will be mixed in with your participant's. Here's [how to handle multiple speakers](#faq/multiple-speakers).
+
+6. **Look for missing vowels.** By default, new-fave skips vowels shorter than 50 milliseconds, and there can be a lot of them. In four of my English test recordings, that was between 13% and 28% of the vowels. Unstressed syllables and common words like *good* and *too* are affected the most. You can lower the minimum to 40 milliseconds under the formant step's **Advanced options**, but measurements of vowels that short are less reliable.
+
+7. **Plot your vowels.** Outliers are easy to spot in a vowel plot, and they often come from a misplaced boundary or a mistracked formant. For English data, you can upload your `*_tracks.csv` file to [Pipeline](https://stanley.byu.edu/pipeline/) to make one. Be especially careful with vowels that only have a few tokens. new-fave compares each vowel to the speaker's other tokens of that same vowel to catch bad measurements, so with only a few of them, more mistakes get through. Longer recordings help.
+
+To fix a problem in the transcript, open the TextGrid from the `whisper_output` folder in Praat and correct it there. Then upload it to VoxHumana with the same audio and turn off **Transcribe**. That way, only the alignment and the formant extraction are redone.
+
+Finally, keep `processing_log.txt` with your data. It has the settings and software versions you'll need for your methods section.
+
 ### Why do my results look bad? {#bad-results}
 
 VoxHumana is not responsible for the errors because it merely sends files from one existing software to another and does virtually zero additional processing on its own. If there are problems with transcription, blame Whisper. If there are problems with alignment, MFA is the culprit. If there are issues with formants, that's on new-fave. (If new-fave appears to be your only issue though, Joe Fruehwald said he can help: [josef.fruehwald@uky.edu](mailto:josef.fruehwald@uky.edu).)
 
-If you're concerned about minor errors in the transcription, like a few wrong words or fillers missed, those generally have little effect on MFA alignment because MFA is designed to be robust to small mismatches. Significant errors like whole sentences wrong or long stretches with no corresponding transcript can degrade alignment quality, which in turn affects formant accuracy. If alignment looks off in the TextGrid, consider correcting the transcript and rerunning. The [output files](#faq/output-files) include a few that can help you find problems, and if more than one person is speaking, see [the tips for multi-speaker recordings](#faq/multiple-speakers).
+If you're concerned about minor errors in the transcription, like a few wrong words or fillers missed, those generally have little effect on MFA alignment because MFA is designed to be robust to small mismatches. Significant errors like whole sentences wrong or long stretches with no corresponding transcript can degrade alignment quality, which in turn affects formant accuracy. If alignment looks off in the TextGrid, consider correcting the transcript and rerunning. The [output files](#faq/output-files) include a few that can help you find problems, and if more than one person is speaking, see [the tips for multi-speaker recordings](#faq/multiple-speakers). For a full list of things to look for, see [How do I check my results?](#faq/check-results)
 
 ### What do the output files contain? {#output-files}
 
