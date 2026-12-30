@@ -1,4 +1,4 @@
-## Automated sociophonetic analysis
+## About VoxHumana
 
 VoxHumana (VxH) is a web-based pipeline for processing sociolinguistic speech recordings.
 With just a few clicks, VxH will transcribe your audio, force-align it, and extract vowel formant
@@ -17,7 +17,7 @@ The result is multiple CSV files of vowel measurements ready for analysis in R, 
 
 ### Comparison to DARLA
 
-VxH is a [spiritual sucessor](https://en.wikipedia.org/wiki/Spiritual_successor)
+VxH is a [spiritual successor](https://en.wikipedia.org/wiki/Spiritual_successor)
 to the now-defunct [DARLA](http://darla.dartmouth.edu). It is clearly inspired by DARLA and seeks to replicate
 much of its functionality. However, the creators of DARLA were not involved in the development of VxH (outside of playing a small consulting role) and it is an independent development by me, Joey Stanley.
 
@@ -39,7 +39,7 @@ For what it's worth, the official name of the software is *VoxHumana*, one word 
 
 Much of the code for VxH was written using [Claude](https://claude.ai/) by [Anthropic](https://www.anthropic.com). This includes pretty much all of the back-end, the UI, and documentation. Any Praat script that VxH uses under-the-hood was written by me. I've also written most of the documentation. 
 
-I used AI to write VxH because I knew this software needed to be done in Python, but I never learend to code in Python. It's the natural choice because the software that goes into VxH—Whisper, MFA, and new-fave—are all easily accessible in Python. I felt that there was great need for a replacement for DARLA. Ideally, I would learn Python well enough to code everything by hand or hire someone else to do so. But I do not have the time or resources for those options, and the growing pressure for a tool like this means the field couldn't wait. 
+I used AI to write VxH because I knew this software needed to be done in Python, but I never learned to code in Python. It's the natural choice because the software that goes into VxH—Whisper, MFA, and new-fave—are all easily accessible in Python. I felt that there was great need for a replacement for DARLA. Ideally, I would learn Python well enough to code everything by hand or hire someone else to do so. But I do not have the time or resources for those options, and the growing pressure for a tool like this means the field couldn't wait. 
 
 Transcription in VoxHumana is done using Whisper, which is an AI tool. However, all processing happens on BYU's servers and your files are [not being sent to OpenAI](#faq/openai). 
 

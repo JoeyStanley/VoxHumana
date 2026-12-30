@@ -36,23 +36,23 @@ See the **?** button for an explanation of every setting. You can read more abou
 
 The other extraction method, **FAVE-extract**, is there for comparing with older FAVE or DARLA results. It only works for English, and you'll need to choose a voice type (high or low). 
 
-The one setting that is unique to VoxHumana is the one that treat vowels and following liquids as single units. This will find sequences like IY1 + L in words like *feel*, remove the boundary between them, label it IHL1, and will tell new-fave to extract formant from that segment as if it were a vowel. 
+The one setting that is unique to VoxHumana is the one that treats vowels and following liquids as single units. This will find sequences like IY1 + L in words like *feel*, remove the boundary between them, label it IYL1, and will tell new-fave to extract formants from that segment as if it were a vowel. 
 
 ### Step 5: Submit and wait
 
-Click **Submit** and keep the tab open. Once you pick a file, the page estimates how long it will wait in the queue and how long it will take to process, based on its length, the Whisper model, and which steps are on. While it runs, the page (and the browser tab's title) shows about how much time is left. A 60-minute interview takes roughly 40 minutes with the default Small model. The estimates are rough: a job can finish in a little over half the estimated time, or take half again as long. The page updates automatically when results are ready.
+Click **Submit** and keep the tab open until your file finishes uploading. After that, you can [close it](#faq/closed-tab) and come back later in the same browser. Once you pick a file, the page estimates how long it will wait in the queue and how long it will take to process, based on its length, the Whisper model, and which steps are on. While it runs, the page (and the browser tab's title) shows about how much time is left. A 60-minute interview takes roughly 40 minutes with the default Small model. The estimates are rough: a job can finish in a little over half the estimated time, or take half again as long. The page updates automatically when results are ready.
 
 ### Output files
 
-Your download is a ZIP file contains all the output that Whisper, MFA, and new-fave provide you, plus a log with information about the job that you just finished. Beginners will probably only need one or two files.
+Your download is a ZIP file that contains all the output that Whisper, MFA, and new-fave provide you, plus a log with information about the job that you just finished. Beginners will probably only need one or two files.
 
 * If you just want a plain transcription, go to the folder called `whisper_output` and find the file that ends in `_lines.txt`. 
 * If you want a sentence-level transcription to view and edit in Praat, see `whisper_output` and find the other `.txt` file. 
 * If you want to examine the word- and phoneme-level transcription, go to the `mfa_output` folder and find the `.TextGrid` file.
 * If you want to view the spreadsheet of formant measurements, go to `newfave_output` and find the file ending in `_points.csv`.
 
-For more information on these and other output files, see there [FAQs](#faqs/output-files). 
+For more information on these and other output files, see the [FAQs](#faq/output-files). 
 
 ### Other questions?
 
-The **?** buttons on the upload page has lots of detail on the submission options. The [FAQs](#faqs) also have many more details about what goes on under-the-hood, troubleshooting, and other information about VoxHumana.
+The **?** buttons on the upload page have lots of detail on the submission options. The [FAQs](#faq) also have many more details about what goes on under-the-hood, troubleshooting, and other information about VoxHumana.
