@@ -1,0 +1,228 @@
+# How to cite VoxHumana, in a format that software can read.
+#
+# GitHub uses this file for the "Cite this repository" button, and Zenodo uses
+# it to fill in the record (title, authors, etc.) when a release is published.
+#
+# To fill in an optional entry, delete the "# " at the start of its lines.
+# Everything in this file is public. If the file has a mistake in it, Zenodo may
+# not archive the release, so check it after editing:
+#
+#     uvx cffconvert --validate
+#
+# All of the possible entries:
+# https://github.com/citation-file-format/citation-file-format/blob/main/schema-guide.md
+
+cff-version: 1.2.0
+message: If you use VoxHumana, please cite it and the software it runs (see "references").
+type: software
+
+# ── The basics ───────────────────────────────────────────────────────────────
+
+title: "VoxHumana"
+# abstract: >-
+
+# The version bump updates these two lines and stops if it can't find them, so
+# keep them as they are.
+version: 0.22.0
+date-released: 2026-12-30
+
+license: MIT
+url: "https://stanley.byu.edu/VoxHumana/"
+repository-code: "https://github.com/JoeyStanley/VoxHumana"
+
+keywords:
+  - linguistics
+  - phonetics
+  - sociolinguistics
+  - sociophonetics
+  - vowels
+  - formant extraction
+  - forced alignment
+  - automatic transcription
+  - speech recognition
+  - Whisper
+  - Montreal Forced Aligner
+  - new-fave
+  - fave-extract
+  - Praat
+
+# ── Authors ──────────────────────────────────────────────────────────────────
+# Everyone listed here becomes an author in the citation, in this order.
+
+authors:
+  - given-names: Joey
+    family-names: Stanley
+    affiliation: Brigham Young University
+    website: "https://joeystanley.com"
+    orcid: "https://orcid.org/0000-0002-9185-0048"
+    email: "joey_stanley@byu.edu"
+
+# Who to ask about the software, if you want that listed. Needs the same kind
+# of entry as an author.
+contact:
+  - given-names: Joey
+    family-names: Stanley
+    email: voxhumana.ling@gmail.com
+
+# ── DOI ──────────────────────────────────────────────────────────────────────
+# Zenodo gives you these after the first release. The "all versions" DOI always
+# leads to the newest version, so it's the one to put here and on the poster.
+
+# doi: 10.5281/zenodo.0000000
+
+# Other DOIs or links that belong to VoxHumana, such as the poster's own DOI.
+# "type" can be doi, url, swh, or other.
+# identifiers:
+#   - type: doi
+#     value: 10.5281/zenodo.0000000
+#     description: Version 1.0.0
+#   - type: doi
+#     value: 10.5281/zenodo.0000000
+#     description: LSA 2027 poster
+
+# ── What people should cite ──────────────────────────────────────────────────
+# With this turned on, GitHub's "Cite this repository" button gives the LSA
+# presentation, like the Cite page on the website, instead of the software.
+
+preferred-citation:
+  type: conference-paper
+  title: "Introducing VoxHumana: An automated phonetic processing tool and 'spiritual successor' to DARLA"
+  authors:
+    - given-names: Joey
+      family-names: Stanley
+      affiliation: Brigham Young University
+  year: 2027
+  month: 1
+  conference:
+    name: Linguistic Society of America Annual Meeting
+    city: San Francisco
+    region: California
+    country: US
+    date-start: 2027-01-06
+    date-end: 2027-01-09
+
+# ── Software that VoxHumana runs ─────────────────────────────────────────────
+
+references:
+  - type: conference-paper
+    title: Robust speech recognition via large-scale weak supervision
+    notes: Whisper, used for transcription
+    authors:
+      - given-names: Alec
+        family-names: Radford
+      - given-names: Jong Wook
+        family-names: Kim
+      - given-names: Tao
+        family-names: Xu
+      - given-names: Greg
+        family-names: Brockman
+      - given-names: Christine
+        family-names: McLeavey
+      - given-names: Ilya
+        family-names: Sutskever
+    year: 2022
+    collection-title: Proceedings of the 40th International Conference on Machine Learning (ICML)
+    url: "https://arxiv.org/abs/2212.04356"
+
+  - type: conference-paper
+    title: "Montreal Forced Aligner: trainable text-speech alignment using Kaldi"
+    notes: Used for forced alignment
+    authors:
+      - given-names: Michael
+        family-names: McAuliffe
+      - given-names: Michaela
+        family-names: Socolof
+      - given-names: Sarah
+        family-names: Mihuc
+      - given-names: Michael
+        family-names: Wagner
+      - given-names: Morgan
+        family-names: Sonderegger
+    year: 2017
+    collection-title: Proceedings of the 18th Conference of the International Speech Communication Association
+    doi: 10.21437/Interspeech.2017-1386
+
+  - type: software
+    title: Forced-Alignment-and-Vowel-Extraction/new-fave
+    notes: Used for formant extraction
+    authors:
+      - given-names: Josef
+        family-names: Fruehwald
+    year: 2025
+    version: 1.3.0
+    doi: 10.5281/zenodo.15730758
+
+  - type: article
+    title: "Fast Track: fast (nearly) automatic formant-tracking using Praat"
+    notes: The formant-tracking method that new-fave uses
+    authors:
+      - given-names: Santiago
+        family-names: Barreda
+    year: 2021
+    journal: Linguistics Vanguard
+    volume: 7
+    issue: 1
+    doi: 10.1515/lingvan-2020-0051
+
+  - type: software
+    title: "FAVE: Forced alignment and vowel extraction"
+    notes: The optional FAVE-extract method for formant extraction
+    authors:
+      - given-names: Ingrid
+        family-names: Rosenfelder
+      - given-names: Josef
+        family-names: Fruehwald
+      - given-names: Keelan
+        family-names: Evanini
+      - given-names: Scott
+        family-names: Seyfarth
+      - given-names: Christian
+        family-names: Brickhouse
+      - given-names: Kyle
+        family-names: Gorman
+      - given-names: Hilary
+        family-names: Prichard
+      - given-names: Jiahong
+        family-names: Yuan
+    year: 2022
+    repository-code: "https://github.com/JoFrhwld/FAVE"
+
+  - type: conference-paper
+    title: "TextGridTools: A TextGrid Processing and Analysis Toolkit for Python"
+    notes: Used to read and write TextGrids
+    authors:
+      - given-names: Hendrik
+        family-names: Buschmeier
+      - given-names: Marcin
+        family-names: Włodarczak
+    editors:
+      - given-names: Petra
+        family-names: Wagner
+    year: 2013
+    collection-title: Tagungsband der 24. Konferenz zur Elektronischen Sprachsignalverarbeitung (ESSV 2013)
+    start: 152
+    end: 157
+    url: "https://pub.uni-bielefeld.de/download/2561620/2563287"
+
+  - type: software
+    title: "Praat: doing phonetics by computer"
+    notes: Used for acoustic measurements and TextGrids
+    authors:
+      - given-names: Paul
+        family-names: Boersma
+      - given-names: David
+        family-names: Weenink
+      - given-names: Anastasia
+        family-names: Shchupak
+    year: 2026
+    url: "https://praat.org"
+
+  # - type: software
+  #   title: ""
+  #   notes: ""
+  #   authors:
+  #     - given-names: ""
+  #       family-names: ""
+  #   year: 2026
+  #   url: ""
+  #   doi: ""
