@@ -1,5 +1,7 @@
 # VoxHumana
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25792524.svg)](https://doi.org/10.5281/zenodo.25792524)
+
 VoxHumana (VxH) is a web-based pipeline for processing sociolinguistic speech recordings.
 With just a few clicks, VxH will transcribe your audio, force-align it, and extract vowel formant
 measurements automatically. In a short time, you can go from raw audio to a spreadsheet
@@ -104,7 +106,7 @@ You can also host your own copy of VoxHumana for a lab, class, or department. [S
 
 If you use VoxHumana in your research, please cite it, and give the version you used in your text:
 
-> Joey Stanley (2026). *VoxHumana* [Computer software]. <https://stanley.byu.edu/VoxHumana/>
+> Joey Stanley (2026). *VoxHumana* [Computer software]. Zenodo. <https://doi.org/10.5281/zenodo.25792524>
 
 Please also cite the software that it runs. The [Cite page](https://stanley.byu.edu/VoxHumana/#cite) has those citations, along with examples of how to write it all up.
 

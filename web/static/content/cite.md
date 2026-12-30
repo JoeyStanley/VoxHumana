@@ -4,7 +4,7 @@ If you use VoxHumana in published research, please cite both the tool itself and
 
 ### VoxHumana
 
-> Joey Stanley (2026). *VoxHumana* [Computer software]. <https://stanley.byu.edu/VoxHumana/>
+> Joey Stanley (2026). *VoxHumana* [Computer software]. Zenodo. <https://doi.org/10.5281/zenodo.25792524>
 
 Please also give the version you used when you mention VoxHumana in your text, like in the examples below. You can find it in the `processing_log.txt` file that comes with your results.
 

@@ -4,7 +4,7 @@ All notable changes to VoxHumana will be documented here.
 
 ## [Unreleased]
 ### Changed
-- The recommended citation is now the software itself, Stanley (2026), instead of the LSA 2027 poster. The year will stay the same for later versions, so the Cite page now asks people to give the version they used in their text.
+- The recommended citation is now the software itself, Stanley (2026), instead of the LSA 2027 poster. It has a DOI that covers every version: [10.5281/zenodo.25792524](https://doi.org/10.5281/zenodo.25792524). The year will stay the same for later versions, so the Cite page now asks people to give the version they used in their text.
 
 ## [1.0.0] - 2026-12-30
 This is the first stable release of VoxHumana, for the 2027 annual meeting of the Linguistic Society of America. How audio is transcribed, aligned, and measured hasn't changed since 0.22.0, so results are the same.

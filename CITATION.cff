@@ -65,17 +65,17 @@ contact:
     email: voxhumana.ling@gmail.com
 
 # ── DOI ──────────────────────────────────────────────────────────────────────
-# Zenodo gives you these after the first release. The "all versions" DOI always
-# leads to the newest version, so it's the one to put here and on the poster.
+# This is Zenodo's "all versions" DOI. It always leads to the newest version, so
+# it doesn't need to change when there's a new release.
 
-# doi: 10.5281/zenodo.0000000
+doi: 10.5281/zenodo.25792524
 
 # Other DOIs or links that belong to VoxHumana, such as the poster's own DOI.
 # "type" can be doi, url, swh, or other.
-# identifiers:
-#   - type: doi
-#     value: 10.5281/zenodo.0000000
-#     description: Version 1.0.0
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25792525
+    description: Version 1.0.0
 #   - type: doi
 #     value: 10.5281/zenodo.0000000
 #     description: LSA 2027 poster
@@ -97,7 +97,7 @@ preferred-citation:
       orcid: "https://orcid.org/0000-0002-9185-0048"
   year: 2026
   url: "https://stanley.byu.edu/VoxHumana/"
-  # doi: 10.5281/zenodo.0000000
+  doi: 10.5281/zenodo.25792524
 
 # ── Software that VoxHumana runs ─────────────────────────────────────────────
 
