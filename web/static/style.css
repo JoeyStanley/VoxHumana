@@ -42,7 +42,10 @@ html, body {
 .header {
   padding: 20px 28px 18px;
   display: flex;
-  align-items: flex-start;
+  /* On a narrow screen, such as a phone, the links move below the logo. */
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--pcb);
 }
@@ -63,6 +66,7 @@ html, body {
   font-style: italic;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 .wordmark em { color: var(--pg); font-style: normal; }
 .tagline {
@@ -72,8 +76,9 @@ html, body {
   text-transform: uppercase;
   padding-left: 2px;
 }
-.nav { display: flex; gap: 20px; padding-top: 4px; }
+.nav { display: flex; gap: 20px; }
 .nav a {
+  white-space: nowrap;
   font-size: 11px;
   color: var(--pbm);
   text-decoration: none;
